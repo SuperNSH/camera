@@ -1,5 +1,5 @@
 {
-  "nsh": ">=0.7.1",
+  "nsh": ">=0.8.0",
   "exports": {
     "nsh-camera": "tsx/index.ts",
     "nsh-camera/rust": "tsx/rust.ts",
