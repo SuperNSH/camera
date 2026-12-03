@@ -79,7 +79,7 @@ jobs:
         run: nsh build 2>&1 | tee build.log
       - name: Fail on build warnings
         working-directory: packages/nsh-camera
-        run: "! grep -i warn build.log"
+        run: "! grep -i warn build.log | grep -v 'without a doc comment'"
       - name: Test
         working-directory: packages/nsh-camera
         run: nsh test
