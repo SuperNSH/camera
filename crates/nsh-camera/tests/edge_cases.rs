@@ -101,7 +101,6 @@ fn mic_permission_denied_fails_recording_with_audio() {
         .expect("microphone permission declined");
     assert_eq!(error.code(), "ERR_CAMERA_MIC_PERMISSION_DENIED");
 
-    // The refused start left no recording, so the device is free again.
     device
         .start_recording(&RecordingOptions::default())
         .expect("starts without audio");
@@ -285,7 +284,6 @@ fn unsupported_recording_format_reports_format_unsupported() {
         .expect("device cannot deliver the requested frame rate");
     assert_eq!(error.code(), "ERR_CAMERA_FORMAT_UNSUPPORTED");
 
-    // The refused start left no recording, so the device is free again.
     device
         .start_recording(&RecordingOptions::default())
         .expect("starts at the default format");

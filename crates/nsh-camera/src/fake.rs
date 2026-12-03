@@ -1,6 +1,3 @@
-//! A backend with scripted answers. Tests drive it, and so can an app running without a
-//! camera.
-
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -15,8 +12,6 @@ use crate::{
     },
 };
 
-/// How `request_permission` answers. The deny scripts mirror iOS: one decline, then only the
-/// system settings can change it.
 enum PermissionScript {
     Grant,
     DenyOnce,
@@ -24,8 +19,6 @@ enum PermissionScript {
     Restricted,
 }
 
-/// Everything a script can set. The backend and every device it opens share one state, so a
-/// test can script while device handles are alive.
 struct FakeState {
     permission: PermissionState,
     script: PermissionScript,
@@ -41,23 +34,17 @@ struct FakeState {
     recording_data: VecDeque<Vec<u8>>,
 }
 
-/// A [`Backend`] whose answers a test scripts.
-///
-/// Every method, scripting included, takes `&self` over `Arc`-shared state, so a test keeps
-/// scripting while device, preview and recording handles are alive.
 pub struct FakeBackend {
     state: Arc<Mutex<FakeState>>,
 }
 
 impl Default for FakeBackend {
-    /// Nothing scripted: permission not determined, no devices, every default answer.
     fn default() -> Self {
         Self::new()
     }
 }
 
 impl FakeBackend {
-    /// A backend nothing is scripted on: `request_permission` grants, `devices` is empty.
     pub fn new() -> Self {
         Self {
             state: Arc::new(Mutex::new(FakeState {
@@ -77,92 +64,72 @@ impl FakeBackend {
         }
     }
 
-    // Every lock spans one method and never wraps another lock or a backend call, so it
-    // cannot poison; the helpers still recover a poisoned guard instead of panicking.
     fn lock(&self) -> MutexGuard<'_, FakeState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// `request_permission` resolves `Ok(Granted)`, and the state reports granted.
     pub fn grant_permission(&self) {
         let mut state = self.lock();
         state.permission = PermissionState::Granted;
         state.script = PermissionScript::Grant;
     }
 
-    /// The first request is declined and turns the state denied; every later request is
-    /// permanently denied — the iOS one-shot.
     pub fn deny_permission_once(&self) {
         self.lock().script = PermissionScript::DenyOnce;
     }
 
-    /// Every request is permanently denied: only the system settings could grant it.
     pub fn deny_permission_permanently(&self) {
         let mut state = self.lock();
         state.permission = PermissionState::Denied;
         state.script = PermissionScript::DenyPermanently;
     }
 
-    /// Requests resolve permission-restricted (parental controls); the state reports denied.
     pub fn restrict_permission(&self) {
         let mut state = self.lock();
         state.permission = PermissionState::Denied;
         state.script = PermissionScript::Restricted;
     }
 
-    /// `devices` returns exactly these cameras.
     pub fn with_devices(&self, devices: Vec<CameraInfo>) {
         self.lock().devices = devices;
     }
 
-    /// The next `open_device` on a scripted device resolves this error; one shot.
     pub fn fail_open_with(&self, error: CameraError) {
         self.lock().next_open_error = Some(error);
     }
 
-    /// A recording asking for audio resolves mic-permission-denied, and no recording starts.
     pub fn deny_microphone(&self) {
         self.lock().mic_denied = true;
     }
 
-    /// `capture_photo` returns this photo first (FIFO), before the synthesized default.
     pub fn queue_photo(&self, photo: Photo) {
         self.lock().photos.push_back(photo);
     }
 
-    /// The next `capture_photo` resolves this error, one shot.
     pub fn fail_capture_with(&self, error: CameraError) {
         self.lock().next_capture_error = Some(error);
     }
 
-    /// `next_frame` pops these frames FIFO; an empty queue resolves not-available.
     pub fn queue_frames(&self, frames: Vec<Frame>) {
         self.lock().frames.extend(frames);
     }
 
-    /// The active recording's `orientation` reports this; a recording keeps running through
-    /// the change.
     pub fn set_orientation(&self, orientation: Orientation) {
         self.lock().orientation = orientation;
     }
 
-    /// The next `start_recording` resolves this error, one shot — the orientation and format
-    /// scripts.
     pub fn fail_recording_with(&self, error: CameraError) {
         self.lock().next_recording_error = Some(error);
     }
 
-    /// The next `stop` resolves interrupted, and that recording counts as resolved; one shot.
     pub fn interrupt_recording(&self) {
         self.lock().next_stop_error = Some(CameraError::new(ErrorKind::Interrupted));
     }
 
-    /// The next `stop` resolves this error, one shot.
     pub fn fail_stop_with(&self, error: CameraError) {
         self.lock().next_stop_error = Some(error);
     }
 
-    /// The next `stop`'s recording carries these bytes.
     pub fn queue_recording_data(&self, data: Vec<u8>) {
         self.lock().recording_data.push_back(data);
     }
@@ -201,7 +168,6 @@ impl Backend for FakeBackend {
 
     fn open_device(&self, id: &CameraId) -> Result<Box<dyn DeviceBackend>, CameraError> {
         let mut state = self.lock();
-        // Membership first, as the TS memory backend: an unknown id leaves the one-shot armed.
         if !state.devices.iter().any(|info| info.id == *id) {
             return Err(CameraError::new(ErrorKind::NotAvailable));
         }
@@ -218,14 +184,11 @@ impl Backend for FakeBackend {
     }
 }
 
-/// The device the fake opens: the exactly-once and one-recording rules, plus the scripted
-/// answers it shares with the backend.
 pub struct FakeDevice {
     state: Arc<Mutex<FakeState>>,
     rules: Arc<Mutex<DeviceRules>>,
 }
 
-/// The flags the device shares with the recordings it starts.
 struct DeviceRules {
     closed: bool,
     recording_active: bool,
@@ -288,7 +251,6 @@ impl DeviceBackend for FakeDevice {
             }
             rules.recording_active = true;
         }
-        // The microphone is checked before any start script, as the platforms check it first.
         let failed = {
             let mut state = self.lock_state();
             if options.audio && state.mic_denied {
@@ -326,7 +288,6 @@ impl DeviceBackend for FakeDevice {
     }
 }
 
-/// The preview the fake runs: the queued frames, FIFO, until it closes.
 pub struct FakePreview {
     state: Arc<Mutex<FakeState>>,
     closed: Arc<Mutex<bool>>,
@@ -360,8 +321,6 @@ impl PreviewBackend for FakePreview {
     }
 }
 
-/// The recording the fake runs: `stop` synthesizes a recording from the start options with
-/// the queued bytes, and one script decides how the single resolution goes.
 pub struct FakeRecording {
     state: Arc<Mutex<FakeState>>,
     rules: Arc<Mutex<DeviceRules>>,
@@ -379,8 +338,6 @@ impl FakeRecording {
         self.rules.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Takes the recording's single resolution and frees the device for the next one. Called
-    /// before the scripts run, so a stop script never fires twice.
     fn resolve_once(&self) -> Result<(), CameraError> {
         {
             let mut resolved = self.resolved.lock().unwrap_or_else(PoisonError::into_inner);

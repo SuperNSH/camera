@@ -1,16 +1,3 @@
-// nsh-camera v2, per the STEP 0 addendum: a Rust crate AND a TypeScript package laid out
-// like SuperNSH/biometrics (.refs/biometrics), same API names and behavior in both,
-// parity.md enumerating every public API of the Flutter and React Native references,
-// error codes and edge cases covering everything the references handle, and ci.yml
-// running the Rust gates plus TS typecheck and tests.
-//
-// Twelve areas with disjoint files run in parallel; each area's chain is implement ->
-// audit rounds (up to 3, until zero findings) inside its own callback. CI runs all
-// compiling and testing (AGENTS.md); the only local deterministic gate is the
-// rustfmt formatter (formatter-only, never a build). No cargo, rustc, tsc, nsh, or
-// npm here. No git operations. The whole API contract (codes, types, methods, test
-// names, parity checklists) was locked from reading .refs/ before the run.
-
 const MODELS = {
   pro: model("account:zai-individual-coding-plan/GLM-5.3$high"),
 };
@@ -19,38 +6,26 @@ const KIT = "/Users/hmziq/ZCodeProject/ai/harness/zcode/agents";
 const REPO = "/Users/hmziq/fo/nsh-camera";
 
 interface AuditFinding {
-  /** File and line when it applies, e.g. "crates/nsh-camera/src/error.rs:42". */
   where: string;
-  /** One sentence: what is wrong. */
   problem: string;
-  /** "high" only when it would fail a CI gate or break the locked contract. */
   severity: "low" | "medium" | "high";
 }
 
 interface Audit {
-  /** Actionable findings only; an empty array means the area passed. No PASS notes. */
   issues: AuditFinding[];
-  /** One sentence copied VERBATIM from your instructions that most shaped the review. */
   contractLine?: string;
 }
 
 interface ImplResult {
-  /** True when every owned file was written as planned. */
   done: boolean;
-  /** One or two sentences: what was implemented. */
   summary: string;
-  /** Anything planned but not delivered, with the reason. */
   blockers?: string[];
-  /** One sentence copied VERBATIM from your instructions that most shaped the work. */
   contractLine?: string;
 }
 
 interface FixResult {
-  /** True when every finding was addressed. */
   done: boolean;
-  /** One or two sentences: what changed. */
   summary: string;
-  /** One sentence copied VERBATIM from your instructions that most shaped the fix. */
   contractLine?: string;
 }
 
@@ -58,11 +33,8 @@ interface AreaResult {
   name: string;
   status: "done" | "not-converged" | "failed";
   summary: string;
-  /** Audit rounds actually run, including the clean round when it converged. */
   rounds: number;
-  /** Findings that remained when the cap hit; empty when converged or failed. */
   remainingIssues: string[];
-  /** Whether the specialist persona delivery was verified (null when no specialist). */
   personaVerified: boolean | null;
   blockers: string[];
 }
@@ -78,11 +50,9 @@ interface ReportedFinding {
 interface AreaSpec {
   name: string;
   title: string;
-  /** Specialist agent file name without .md, or null for a plain persona. */
   specialist: string | null;
   oneLine: string;
   files: string[];
-  /** Rust files the script's rustfmt --check gate covers; empty for non-Rust areas. */
   fmtFiles: string[];
   implementAsk: string;
   auditBrief: string;
@@ -93,8 +63,6 @@ artifact.board("areas", {
   status: "phase",
   columns: ["implementing", "auditing", "fixing", "done", "failed", "not converged"],
 });
-
-// ---------------------------------------------------------------- locked contract
 
 const STEP0_REFS = [
   "STEP 0 reference set (cloned by the orchestrator; every path below exists). Record this table in docs/decisions.md:",
@@ -487,7 +455,6 @@ async function specialist(name: string, fallback: string): Promise<string> {
       const raw = await files.read(p);
       return adapter + raw.replace(/^---\n[\s\S]*?\n---\n/, "").trim();
     } catch {
-      /* try the next source */
     }
   }
   return adapter + fallback;
@@ -532,8 +499,6 @@ function auditAsk(spec: AreaSpec, gateOut: string): string {
     .filter(Boolean)
     .join("\n");
 }
-
-// ---------------------------------------------------------------- areas
 
 const AREAS: AreaSpec[] = [
   {
@@ -1002,8 +967,6 @@ const AREAS: AreaSpec[] = [
   },
 ];
 
-// ---------------------------------------------------------------- per-area chain
-
 async function runArea(spec: AreaSpec): Promise<AreaResult> {
   try {
     report({ name: spec.name, phase: "implementing", summary: spec.oneLine }, "areas");
@@ -1031,7 +994,6 @@ async function runArea(spec: AreaSpec): Promise<AreaResult> {
         implRetriedLine = true;
         const firstMade = made;
         made = await impl.ask<ImplResult>(CONTRACTLINE_RETRY);
-        // an empty re-answer must not erase the substantive first one
         if (!made.summary) made = firstMade;
         implLineOk = lineVerified(persona, made.contractLine) || lineVerified(persona, firstMade.contractLine);
       }
@@ -1065,7 +1027,6 @@ async function runArea(spec: AreaSpec): Promise<AreaResult> {
           auditRetriedLine = true;
           const firstIssues = audit.issues;
           audit = await auditor.ask<Audit>(CONTRACTLINE_RETRY);
-          // an empty re-answer must not erase the substantive first one
           if (audit.issues.length === 0 && firstIssues.length > 0) {
             audit = { ...audit, issues: firstIssues };
           }
@@ -1137,8 +1098,6 @@ log(
     `${areaResults.filter((r) => r.status === "not-converged").length} not converged; ` +
     `${areaResults.filter((r) => r.status === "failed").length} failed`,
 );
-
-// ---------------------------------------------------------------- whole-tree consistency
 
 const ALL_RS_FILES = [
   "crates/nsh-camera/src/lib.rs",
@@ -1219,7 +1178,6 @@ for (const r of [1, 2, 3]) {
   if (!lineVerified(treePersona, audit.contractLine)) {
     const firstIssues = audit.issues;
     audit = await treeAuditor.ask<Audit>(CONTRACTLINE_RETRY);
-    // an empty re-answer must not erase the substantive first one
     if (audit.issues.length === 0 && firstIssues.length > 0) {
       audit = { ...audit, issues: firstIssues };
     }
@@ -1255,8 +1213,6 @@ log(
 if (!treeConverged && !treeFmtClean) {
   log("the final formatter gate still reported diffs");
 }
-
-// ---------------------------------------------------------------- report
 
 const openFindings: ReportedFinding[] = [
   ...areaResults

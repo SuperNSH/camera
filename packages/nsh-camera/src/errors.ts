@@ -1,4 +1,3 @@
-/** The codes a camera rejection carries. Apps match on `code`. */
 export type CameraErrorCode =
   | "ERR_CAMERA_NOT_AVAILABLE"
   | "ERR_CAMERA_PERMISSION_DENIED"
@@ -15,7 +14,6 @@ export type CameraErrorCode =
   | "ERR_CAMERA_INVALID_ARGUMENT"
   | "ERR_CAMERA_ALREADY_RESOLVED";
 
-/** Same wording as the Rust crate's messages. None holds the reason text. */
 const MESSAGES: Record<CameraErrorCode, string> = {
   ERR_CAMERA_NOT_AVAILABLE:
     "No camera matches here: no device, an unknown id, or no capture service on this platform.",
@@ -38,7 +36,6 @@ const MESSAGES: Record<CameraErrorCode, string> = {
   ERR_CAMERA_ALREADY_RESOLVED: "The operation already resolved; it cannot resolve again.",
 };
 
-/** A rejection of the camera API. `code` is the stable name; the message says what to do. */
 export class CameraError extends Error {
   readonly code: CameraErrorCode;
 
@@ -49,18 +46,12 @@ export class CameraError extends Error {
   }
 }
 
-/** The error for a known code. */
 export function cameraError(code: CameraErrorCode): CameraError {
   return new CameraError(code);
 }
 
 const KNOWN = new Set<string>(Object.keys(MESSAGES));
 
-/**
- * Turns whatever a backend or the native side threw into a coded `CameraError`. A rejection from
- * the Rust crate carries its `code`; a host's carries `ERR_NSH_HOST_ERROR` and starts its message
- * with the code, as `ERR_CAMERA_DEVICE_BUSY: text`. Anything unknown is a backend failure.
- */
 export function asCameraError(error: unknown): CameraError {
   if (error instanceof CameraError) return error;
   const raw = (error ?? {}) as { code?: unknown; message?: unknown };

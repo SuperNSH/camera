@@ -1,9 +1,3 @@
-//! Linux bridge: nokhwa on desktop (docs/brief.md), which drives V4L2 devices once a
-//! native backend lands. Linux has no OS camera permission gate, so a real link reports
-//! `Granted` always, but the bridge keeps the same probe mapping as the other desktop
-//! bridge. Desktop webcams cannot re-orient a recording: a locked orientation the link
-//! cannot honor fails with `Orientation`.
-
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -16,12 +10,9 @@ use crate::options::{
     RecordingOptions,
 };
 
-/// The nokhwa calls this bridge makes once a native backend lands.
 pub trait NokhwaLink: Send + Sync {
-    /// What the camera permission is right now; the probe never asks.
     fn permission_probe(&self) -> LinkPermission;
     fn request_permission(&self) -> LinkPermission;
-    /// Consulted when a recording asks for audio.
     fn mic_permission_probe(&self) -> LinkPermission;
     fn device_list(&self) -> Result<Vec<CameraInfo>, LinkFailure>;
     fn open_device(&self, id: &CameraId) -> Result<(), LinkFailure>;
@@ -35,7 +26,6 @@ pub trait NokhwaLink: Send + Sync {
     fn close_device(&self) -> Result<(), LinkFailure>;
 }
 
-/// What a permission probe or permission request came back with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LinkPermission {
     Granted,
@@ -45,7 +35,6 @@ pub enum LinkPermission {
     Unavailable,
 }
 
-/// How a native call failed; `Unavailable` is the unwired state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LinkFailure {
     Busy,
@@ -57,7 +46,6 @@ pub enum LinkFailure {
     Unavailable,
 }
 
-/// The link before any native wiring: every call is unavailable.
 pub struct NullLink;
 
 impl NokhwaLink for NullLink {
@@ -114,9 +102,6 @@ impl NokhwaLink for NullLink {
     }
 }
 
-/// A link whose answers tests script; every unset answer stays unavailable.
-// Scripted links are test tooling; only the in-file tests construct them, so cfg(test)
-// keeps them out of the lib target, where they would be dead code.
 #[cfg(test)]
 pub struct ScriptedLink {
     state: Arc<Mutex<ScriptedState>>,
@@ -169,99 +154,80 @@ impl Default for ScriptedLink {
 
 #[cfg(test)]
 impl ScriptedLink {
-    /// A link that answers unavailable until a test scripts an answer.
     pub fn new() -> Self {
         Self {
             state: Arc::new(Mutex::new(ScriptedState::new())),
         }
     }
 
-    // Locks are held for one statement only, never across another lock, so they cannot poison.
     fn lock(&self) -> MutexGuard<'_, ScriptedState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Sets what `permission_probe` answers.
     pub fn set_permission_probe(&self, permission: LinkPermission) {
         self.lock().permission_probe = permission;
     }
 
-    /// Sets what `request_permission` answers.
     pub fn set_request_permission(&self, permission: LinkPermission) {
         self.lock().request_permission = permission;
     }
 
-    /// Sets what `mic_permission_probe` answers.
     pub fn set_mic_permission(&self, permission: LinkPermission) {
         self.lock().mic_permission = permission;
     }
 
-    /// Makes `device_list` answer `Ok` with these devices.
     pub fn set_device_list(&self, devices: Vec<CameraInfo>) {
         self.lock().device_list = Ok(devices);
     }
 
-    /// Makes `device_list` answer `Err` with this failure.
     pub fn fail_device_list(&self, failure: LinkFailure) {
         self.lock().device_list = Err(failure);
     }
 
-    /// Makes `open_device` answer `Ok`.
     pub fn set_open_device(&self) {
         self.lock().open_device = Ok(());
     }
 
-    /// Makes `open_device` answer `Err` with this failure.
     pub fn fail_open_device(&self, failure: LinkFailure) {
         self.lock().open_device = Err(failure);
     }
 
-    /// Makes `capture_photo` answer `Ok` with this photo.
     pub fn set_capture_photo(&self, photo: Photo) {
         self.lock().capture_photo = Some(Ok(photo));
     }
 
-    /// Makes `capture_photo` answer `Err` with this failure.
     pub fn fail_capture_photo(&self, failure: LinkFailure) {
         self.lock().capture_photo = Some(Err(failure));
     }
 
-    /// Makes `start_preview` answer `Err` with this failure.
     pub fn fail_start_preview(&self, failure: LinkFailure) {
         self.lock().start_preview = Err(failure);
     }
 
-    /// Makes `next_frame` answer `Ok` with this frame.
     pub fn set_next_frame(&self, frame: Frame) {
         self.lock().next_frame = Some(Ok(frame));
     }
 
-    /// Makes `next_frame` answer `Err` with this failure.
     pub fn fail_next_frame(&self, failure: LinkFailure) {
         self.lock().next_frame = Some(Err(failure));
     }
 
-    /// Makes `start_recording` answer `Err` with this failure.
     pub fn fail_start_recording(&self, failure: LinkFailure) {
         self.lock().start_recording = Err(failure);
     }
 
-    /// Sets what `recording_orientation` answers.
     pub fn set_recording_orientation(&self, orientation: Orientation) {
         self.lock().recording_orientation = orientation;
     }
 
-    /// Makes `stop_recording` answer `Ok` with this recording.
     pub fn set_stop_recording(&self, recording: Recording) {
         self.lock().stop_recording = Some(Ok(recording));
     }
 
-    /// Makes `stop_recording` answer `Err` with this failure.
     pub fn fail_stop_recording(&self, failure: LinkFailure) {
         self.lock().stop_recording = Some(Err(failure));
     }
 
-    /// Makes `cancel_recording` answer `Ok`.
     pub fn set_cancel_recording(&self) {
         self.lock().cancel_recording = Ok(());
     }
@@ -331,13 +297,11 @@ impl NokhwaLink for ScriptedLink {
     }
 }
 
-/// The Linux [`Backend`]: nokhwa answers arrive through `L`, a [`NokhwaLink`].
 pub struct LinuxBackend<L: NokhwaLink> {
     link: Arc<L>,
 }
 
 impl LinuxBackend<NullLink> {
-    /// A backend over the null link: every call resolves `ERR_CAMERA_NOT_AVAILABLE`.
     pub fn new() -> Self {
         Self {
             link: Arc::new(NullLink),
@@ -352,7 +316,6 @@ impl Default for LinuxBackend<NullLink> {
 }
 
 impl<L: NokhwaLink> LinuxBackend<L> {
-    /// A backend over an existing link, shared with the devices and sessions it returns.
     pub fn with_link(link: Arc<L>) -> Self {
         Self { link }
     }
@@ -388,7 +351,6 @@ impl<L: NokhwaLink + 'static> Backend for LinuxBackend<L> {
             Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
                 Err(CameraError::new(ErrorKind::NotAvailable))
             }
-            // A failure this call cannot produce means a broken link, not an absent camera.
             Err(_) => Err(CameraError::new(ErrorKind::Backend)),
         }
     }
@@ -407,7 +369,6 @@ impl<L: NokhwaLink + 'static> Backend for LinuxBackend<L> {
     }
 }
 
-/// An open V4L2 device, produced by [`LinuxBackend`].
 pub struct LinuxDevice<L: NokhwaLink> {
     link: Arc<L>,
 }
@@ -485,7 +446,6 @@ impl<L: NokhwaLink + 'static> DeviceBackend for LinuxDevice<L> {
     }
 }
 
-/// A running preview stream, produced by [`LinuxDevice`].
 pub struct LinuxPreview<L: NokhwaLink> {
     link: Arc<L>,
 }
@@ -502,12 +462,10 @@ impl<L: NokhwaLink> PreviewBackend for LinuxPreview<L> {
     }
 
     fn close(&self) -> Result<(), CameraError> {
-        // The link has no preview teardown call; dropping the stream is the whole close.
         Ok(())
     }
 }
 
-/// A running recording, produced by [`LinuxDevice`].
 pub struct LinuxRecording<L: NokhwaLink> {
     link: Arc<L>,
 }
@@ -636,7 +594,6 @@ mod tests {
             .err()
             .expect("audio recording refused");
         assert_eq!(err.kind(), ErrorKind::MicPermissionDenied);
-        // With audio off the mic is never asked, so the link failure is what surfaces.
         let err = device
             .start_recording(&recording_options(false, None))
             .err()
@@ -724,7 +681,6 @@ mod tests {
     fn stop_interrupted_maps_to_interrupted() {
         let link = Arc::new(ScriptedLink::new());
         link.fail_stop_recording(LinkFailure::Interrupted);
-        // start_recording cannot answer Ok on a scripted link, so the session is built directly.
         let session = LinuxRecording {
             link: Arc::clone(&link),
         };
@@ -797,7 +753,6 @@ mod tests {
         let backend = LinuxBackend::with_link(Arc::clone(&link));
         let device = backend.open_device(&webcam_id()).expect("device opens");
 
-        // An unscripted start has no answer, exactly like a scripted Missing one.
         let err = device.start_preview().err().expect("start unwired");
         assert_eq!(err.kind(), ErrorKind::NotAvailable);
         link.fail_start_preview(LinkFailure::Missing);
@@ -816,7 +771,6 @@ mod tests {
             },
             orientation: Orientation::LandscapeRight,
         });
-        // start_preview cannot answer Ok on a scripted link, so the stream is built directly.
         let preview = LinuxPreview {
             link: Arc::clone(&link),
         };
@@ -849,7 +803,6 @@ mod tests {
             .capture_photo(&empty_mime)
             .expect_err("empty mime refused");
         assert_eq!(err.kind(), ErrorKind::InvalidArgument);
-        // Had the invalid capture reached the link, the scripted Format failure would show.
         let valid = PhotoOptions {
             resolution: None,
             mime: Some("image/jpeg"),

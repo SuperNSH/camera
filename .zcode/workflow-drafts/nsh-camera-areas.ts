@@ -1,11 +1,3 @@
-// nsh-camera: docs contract, core API, four platform bridges, unit tests, status docs.
-// Eight areas with disjoint files run in parallel; each area's chain is
-// implement -> audit rounds (up to 3, until zero findings) inside its own
-// callback. CI gates (cargo fmt/clippy/test) run in GitHub Actions only, never
-// here (AGENTS.md); audits use the rustfmt formatter gate plus read-only review.
-// The whole API contract (error codes, traits, mock scripting, test names) was
-// predetermined by the launcher so parallel areas interlock without waiting.
-
 const MODELS = {
   pro: model("account:zai-individual-coding-plan/GLM-5.3$high"),
 };
@@ -14,38 +6,26 @@ const KIT = "/Users/hmziq/ZCodeProject/ai/harness/zcode/agents";
 const REPO = "/Users/hmziq/fo/nsh-camera";
 
 interface AuditFinding {
-  /** File and line when it applies, e.g. "src/error.rs:42". */
   where: string;
-  /** One sentence: what is wrong. */
   problem: string;
-  /** "high" only when it would fail a CI gate (fmt, clippy -D warnings, tests) or break the locked contract. */
   severity: "low" | "medium" | "high";
 }
 
 interface Audit {
-  /** Actionable findings only; an empty array means the area passed. No PASS notes. */
   issues: AuditFinding[];
-  /** One sentence copied VERBATIM from your instructions that most shaped the review. */
   contractLine?: string;
 }
 
 interface ImplResult {
-  /** True when every owned file was written as planned. */
   done: boolean;
-  /** One or two sentences: what was implemented. */
   summary: string;
-  /** Anything planned but not delivered, with the reason. */
   blockers?: string[];
-  /** One sentence copied VERBATIM from your instructions that most shaped the work. */
   contractLine?: string;
 }
 
 interface FixResult {
-  /** True when every finding was addressed. */
   done: boolean;
-  /** One or two sentences: what changed. */
   summary: string;
-  /** One sentence copied VERBATIM from your instructions that most shaped the fix. */
   contractLine?: string;
 }
 
@@ -53,11 +33,8 @@ interface AreaResult {
   name: string;
   status: "done" | "not-converged" | "failed";
   summary: string;
-  /** Audit rounds actually run, including the clean round when it converged. */
   rounds: number;
-  /** Findings that remained when the cap hit; empty when converged or failed. */
   remainingIssues: string[];
-  /** Whether the specialist persona delivery was verified by exact-substring check (null when no specialist). */
   personaVerified: boolean | null;
   blockers: string[];
 }
@@ -73,11 +50,9 @@ interface ReportedFinding {
 interface AreaSpec {
   name: string;
   title: string;
-  /** Specialist agent file name without .md, or null for a plain persona. */
   specialist: string | null;
   oneLine: string;
   files: string[];
-  /** Rust files the script's rustfmt --check gate covers; empty for docs areas. */
   fmtFiles: string[];
   implementAsk: string;
   auditBrief: string;
@@ -88,8 +63,6 @@ artifact.board("areas", {
   status: "phase",
   columns: ["implementing", "auditing", "fixing", "done", "failed", "not converged"],
 });
-
-// ---------------------------------------------------------------- contract
 
 const ERROR_CONTRACT = [
   "src/error.rs defines exactly this enum and these stable codes (variant -> code()):",
@@ -264,8 +237,6 @@ const STATUS_CONTRACT = [
   "Honesty rules: never claim a passing CI run, a test result, or device support. This work is uncommitted and unverified until GitHub Actions runs on the next push. Keep each file's existing structure and voice.",
 ].join("\n");
 
-// ---------------------------------------------------------------- personas
-
 const HARD_RULES = [
   "Hard rules for this repo (AGENTS.md):",
   "- GitHub Actions compiles and tests everything. NEVER run cargo, rustc, cargo-clippy, or any build/test command; you have no compiler feedback, so be exact: every name, import, signature and brace must be right by construction.",
@@ -299,7 +270,6 @@ async function specialist(name: string, fallback: string): Promise<{ persona: st
       const raw = await files.read(p);
       return { persona: adapter + raw.replace(/^---\n[\s\S]*?\n---\n/, "").trim(), source: p };
     } catch {
-      /* try the next source */
     }
   }
   return { persona: fallback, source: "fallback" };
@@ -347,8 +317,6 @@ function auditAsk(spec: AreaSpec, gateOut: string): string {
     .filter(Boolean)
     .join("\n");
 }
-
-// ---------------------------------------------------------------- areas
 
 const AREAS: AreaSpec[] = [
   {
@@ -625,8 +593,6 @@ const AREAS: AreaSpec[] = [
   },
 ];
 
-// ---------------------------------------------------------------- per-area chain
-
 async function runArea(spec: AreaSpec): Promise<AreaResult> {
   try {
     report({ name: spec.name, phase: "implementing", summary: spec.oneLine }, "areas");
@@ -654,7 +620,6 @@ async function runArea(spec: AreaSpec): Promise<AreaResult> {
         implRetriedLine = true;
         const firstMade = made;
         made = await impl.ask<ImplResult>(CONTRACTLINE_RETRY);
-        // an empty re-answer must not erase the substantive first one
         if (!made.summary) made = firstMade;
         implLineOk = lineVerified(persona, made.contractLine) || lineVerified(persona, firstMade.contractLine);
       }
@@ -688,7 +653,6 @@ async function runArea(spec: AreaSpec): Promise<AreaResult> {
           auditRetriedLine = true;
           const firstIssues = audit.issues;
           audit = await auditor.ask<Audit>(CONTRACTLINE_RETRY);
-          // an empty re-answer must not erase the substantive first one
           if (audit.issues.length === 0 && firstIssues.length > 0) {
             audit = { ...audit, issues: firstIssues };
           }
@@ -759,8 +723,6 @@ log(
     `${areaResults.filter((r) => r.status === "not-converged").length} not converged; ` +
     `${areaResults.filter((r) => r.status === "failed").length} failed`,
 );
-
-// ---------------------------------------------------------------- whole-tree consistency
 
 const ALL_RS_FILES = [
   "src/lib.rs",
@@ -834,7 +796,6 @@ for (const r of [1, 2, 3]) {
   if (!lineVerified(treePersona, audit.contractLine)) {
     const firstIssues = audit.issues;
     audit = await treeAuditor.ask<Audit>(CONTRACTLINE_RETRY);
-    // an empty re-answer must not erase the substantive first one
     if (audit.issues.length === 0 && firstIssues.length > 0) {
       audit = { ...audit, issues: firstIssues };
     }
@@ -870,8 +831,6 @@ log(
 if (!treeConverged && treeFmtClean === false) {
   log("the final formatter gate still reported diffs");
 }
-
-// ---------------------------------------------------------------- report
 
 const openFindings: ReportedFinding[] = [
   ...areaResults

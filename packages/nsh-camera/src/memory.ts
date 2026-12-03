@@ -11,77 +11,44 @@ import type {
   RecordingOptions,
 } from "./options";
 
-/** The state a memory backend starts from: nothing granted, no devices. */
 export interface MemoryCameraConfig {
-  /** The devices `devices` reports and `openDevice` accepts. Defaults to none. */
   devices?: CameraInfo[];
-  /** The state `permission` reports before the first request. Defaults to "not-determined". */
   permission?: PermissionState;
 }
 
-/** A device the test scripts: it answers photos, frames and recordings from the shared state. */
 export interface MemoryDevice extends CameraDeviceBackend {
-  /** Arms the next capture to reject with `code`. */
   failCaptureWith(code: CameraErrorCode): void;
-  /** Arms the next recording start to reject with `code`. */
   failRecordingWith(code: CameraErrorCode): void;
-  /** Arms the next stop to reject with `ERR_CAMERA_INTERRUPTED`, as an interruption would. */
   interruptRecording(): void;
-  /** Arms the next stop to reject with `code`. */
   failStopWith(code: CameraErrorCode): void;
-  /** Makes a `startRecording` that asks for audio reject with the microphone code. */
   denyMicrophone(): void;
-  /** Queues a photo; captures hand these out in order before synthesizing one. */
   queuePhoto(photo: Photo): void;
-  /** Sets the frames the preview hands out, in order. */
   queueFrames(frames: Frame[]): void;
-  /** Sets the orientation `orientation` reports; a running session follows it. */
   setOrientation(orientation: Orientation): void;
-  /** Sets the bytes the next finished recording resolves. */
   queueRecordingData(data: Uint8Array): void;
 }
 
-/** A backend the test scripts, for tests and for apps that run without a camera. */
 export interface MemoryCamera extends CameraBackend {
-  /** Opens a scripted device; the id must be one `devices` reports. */
   openDevice(id: string): Promise<MemoryDevice>;
-  /** Grants the camera permission. */
   grantPermission(): void;
-  /** Declines the next request once; a decline denies the permission permanently. */
   denyPermissionOnce(): void;
-  /** Denies the permission without asking; later requests name it permanently denied. */
   denyPermissionPermanently(): void;
-  /** Marks the camera restricted: `permission` reports "denied", requests reject with their own code. */
   restrictPermission(): void;
-  /** Replaces the device list. */
   withDevices(devices: CameraInfo[]): void;
-  /** Arms the next open to reject with `code`. */
   failOpenWith(code: CameraErrorCode): void;
-  /** Makes a `startRecording` that asks for audio reject with the microphone code. */
   denyMicrophone(): void;
-  /** Queues a photo; captures hand these out in order before synthesizing one. */
   queuePhoto(photo: Photo): void;
-  /** Arms the next capture to reject with `code`. */
   failCaptureWith(code: CameraErrorCode): void;
-  /** Sets the frames the preview hands out, in order. */
   queueFrames(frames: Frame[]): void;
-  /** Sets the orientation `orientation` reports; a running session follows it. */
   setOrientation(orientation: Orientation): void;
-  /** Arms the next recording start to reject with `code`. */
   failRecordingWith(code: CameraErrorCode): void;
-  /** Arms the next stop to reject with `ERR_CAMERA_INTERRUPTED`, as an interruption would. */
   interruptRecording(): void;
-  /** Arms the next stop to reject with `code`. */
   failStopWith(code: CameraErrorCode): void;
-  /** Sets the bytes the next finished recording resolves. */
   queueRecordingData(data: Uint8Array): void;
-  /** How many recordings started on this backend's devices. */
   recordings(): number;
-  /** How many times a device of this backend was closed. */
   closes(): number;
 }
 
-/** One scripted backend state, shared by the backend and every device it opens. */
 interface MemoryState {
   permission: PermissionState;
   denyNextAsk: boolean;
@@ -100,7 +67,6 @@ interface MemoryState {
   closes: number;
 }
 
-/** A memory backend, for tests and for apps that run without a camera. */
 export function memoryBackend(config: MemoryCameraConfig = {}): MemoryCamera {
   const state: MemoryState = {
     permission: config.permission ?? "not-determined",

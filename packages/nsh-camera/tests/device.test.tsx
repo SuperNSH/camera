@@ -1,7 +1,6 @@
 import { expect, test } from "nsh/test";
 import { Camera, memoryBackend } from "../src";
 
-/** One scripted camera with its device open, the start every device test shares. */
 async function openDevice() {
   const backend = memoryBackend();
   backend.withDevices([{ id: "cam-1", name: "Cam", position: "back" }]);

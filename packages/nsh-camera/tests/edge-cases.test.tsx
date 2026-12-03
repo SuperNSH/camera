@@ -1,7 +1,6 @@
 import { expect, test } from "nsh/test";
 import { Camera, memoryBackend } from "../src";
 
-/** One scripted camera with its device open, the start every device scenario shares. */
 async function openCamera() {
   const backend = memoryBackend();
   backend.withDevices([{ id: "cam-1", name: "Cam", position: "back" }]);
@@ -119,7 +118,6 @@ test("invalid_arguments_report_invalid_argument", async () => {
     code: "ERR_CAMERA_INVALID_ARGUMENT",
   });
   await device.close();
-  // Arguments are checked before the closed state, same as Rust.
   await expect(device.capturePhoto({ mime: "" })).rejects.toMatchObject({
     code: "ERR_CAMERA_INVALID_ARGUMENT",
   });
@@ -134,7 +132,6 @@ test("unsupported_recording_format_reports_format_unsupported", async () => {
   await expect(device.startRecording({ fps: 240 })).rejects.toMatchObject({
     code: "ERR_CAMERA_FORMAT_UNSUPPORTED",
   });
-  // The refused start left no recording, so the device is free again.
   const session = await device.startRecording();
   await session.cancel();
 });
@@ -142,7 +139,6 @@ test("unsupported_recording_format_reports_format_unsupported", async () => {
 test("recording_audio_defaults_to_false", async () => {
   const { backend, device } = await openCamera();
   backend.denyMicrophone();
-  // No audio asked, so the declined microphone is never consulted.
   const session = await device.startRecording({});
   await session.stop();
 });

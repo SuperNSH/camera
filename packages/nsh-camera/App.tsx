@@ -1,7 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
 import { asCameraError, Camera, memoryBackend } from "./src";
 
-// No native camera is wired this release, so the demo runs on a scripted memory backend.
 const backend = memoryBackend({ devices: [{ id: "demo", name: "Demo camera", position: "back" }] });
 const camera = new Camera({ backend });
 const unwired = new Camera();

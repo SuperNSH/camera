@@ -12,7 +12,6 @@ import type {
   RecordingOptions,
 } from "./options";
 
-/** What the crate answers for a photo, a frame or a recording: the size as two numbers. */
 interface NativeImage {
   data: Uint8Array;
   mime: string;
@@ -35,16 +34,10 @@ interface NativeRecording {
   height: number;
 }
 
-/**
- * The Rust crate (`nsh-camera/native`) as a backend. The app or package must list the crate under
- * `"rust"` in `nsh.json`; importing this module without it fails the bundle. No platform link is
- * wired in the crate yet, so every call rejects with `ERR_CAMERA_NOT_AVAILABLE` there.
- */
 export function rustBackend(): CameraBackend {
   return new RustBackend();
 }
 
-// Made on first use, so importing the package starts nothing on the native side.
 let shared: NativeCamera | undefined;
 
 function native(): NativeCamera {
@@ -60,7 +53,6 @@ async function settle<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The options the crate reads; a size is `width` and `height` together, and an unset field is left out. */
 interface NativePhotoOptions {
   width?: number;
   height?: number;
@@ -179,8 +171,6 @@ class RustRecording implements RecordingSessionBackend {
     this.current = orientation;
   }
 
-  // The session's orientation is read synchronously and the crate answers asynchronously, so this
-  // returns the last orientation the crate reported and asks for the next one in the background.
   orientation(): Orientation {
     native()
       .recordingOrientation(this.handle)
@@ -189,7 +179,6 @@ class RustRecording implements RecordingSessionBackend {
           this.current = next as Orientation;
         },
         () => {
-          // A finished recording has no orientation to report; the last one stands.
         },
       );
     return this.current;

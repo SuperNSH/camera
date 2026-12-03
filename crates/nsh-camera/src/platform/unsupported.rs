@@ -1,13 +1,9 @@
-//! The default until a native backend is wired: an unwired camera is an unavailable camera.
-
 use crate::{
     backend::{Backend, DeviceBackend},
     error::{CameraError, ErrorKind},
     options::{CameraId, CameraInfo, PermissionState},
 };
 
-/// No capture service exists on this platform yet: every call, the permission probe included,
-/// resolves not-available.
 #[derive(Debug, Default)]
 pub struct UnsupportedBackend;
 

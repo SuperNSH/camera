@@ -1,7 +1,3 @@
-//! The platform backends. Every module compiles on every target: a bridge without a wired
-//! native link resolves not-available, and a target with no bridge at all takes the
-//! `UnsupportedBackend`.
-
 pub mod android;
 pub mod apple;
 pub mod linux;

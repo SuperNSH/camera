@@ -1,7 +1,3 @@
-//! The camera as TSX sees it: `NativeCamera`, a class whose async members reject with a `code`
-//! on failure. Open devices, previews and recordings stay on the Rust side as numbered handles;
-//! TSX holds the numbers. Results are plain values, bytes as `Vec<u8>`.
-
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -15,42 +11,30 @@ use crate::{
     RecordingSession, Resolution,
 };
 
-/// One camera TSX lists.
 #[derive(JsObject, Clone, Debug, PartialEq)]
 pub struct NativeCameraInfo {
-    /// The id `open` takes.
     pub id: String,
-    /// The platform's name for the camera.
     pub name: String,
-    /// `"front"`, `"back"` or `"external"`.
     pub position: String,
 }
 
-/// The options of one photo, from TSX. Unset fields keep the defaults; `width` and `height` go
-/// together.
 #[derive(JsObject, Clone, Debug, Default)]
 pub struct NativePhotoOptions {
     pub width: Option<u32>,
     pub height: Option<u32>,
-    /// `"image/jpeg"` or `"image/heif"`; an empty string is refused by the device.
     pub mime: Option<String>,
 }
 
-/// The options of one recording, from TSX. Unset fields keep the defaults; `width` and `height`
-/// go together.
 #[derive(JsObject, Clone, Debug, Default)]
 pub struct NativeRecordingOptions {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub fps: Option<u32>,
-    /// `"video/mp4"`; an empty string is refused by the device.
     pub mime: Option<String>,
     pub audio: Option<bool>,
-    /// `"portrait-up"`, `"landscape-left"`, `"landscape-right"` or `"portrait-down"`.
     pub orientation: Option<String>,
 }
 
-/// One captured photo.
 #[derive(JsObject, Clone, Debug, PartialEq)]
 pub struct NativePhoto {
     pub data: Vec<u8>,
@@ -60,7 +44,6 @@ pub struct NativePhoto {
     pub orientation: String,
 }
 
-/// One finished recording.
 #[derive(JsObject, Clone, Debug, PartialEq)]
 pub struct NativeRecording {
     pub data: Vec<u8>,
@@ -69,7 +52,6 @@ pub struct NativeRecording {
     pub height: u32,
 }
 
-/// One preview frame.
 #[derive(JsObject, Clone, Debug, PartialEq)]
 pub struct NativeFrame {
     pub data: Vec<u8>,
@@ -78,15 +60,12 @@ pub struct NativeFrame {
     pub orientation: String,
 }
 
-/// A started recording: its handle and the orientation it began with.
 #[derive(JsObject, Clone, Debug, PartialEq)]
 pub struct NativeRecordingStart {
     pub handle: u32,
     pub orientation: String,
 }
 
-/// What `NativeCamera` keeps open. Entries stay after a close, so a second call on a handle is
-/// the device's `ERR_CAMERA_ALREADY_RESOLVED` and not an unknown handle.
 #[derive(Default)]
 struct Handles {
     next: u32,
@@ -102,7 +81,6 @@ impl Handles {
     }
 }
 
-/// A camera handle. Create one and keep it; its handles live as long as it does.
 #[class]
 pub struct NativeCamera {
     camera: Camera,
@@ -111,7 +89,6 @@ pub struct NativeCamera {
 
 #[class]
 impl NativeCamera {
-    /// The platform's camera service.
     pub fn new() -> NativeCamera {
         NativeCamera {
             camera: Camera::new(),
@@ -119,7 +96,6 @@ impl NativeCamera {
         }
     }
 
-    /// The permission as it stands: `"not-determined"`, `"granted"` or `"denied"`.
     pub async fn permission(this: Instance<Self>) -> Result<String, JsError> {
         let state = this
             .with(|native| native.camera.permission())
@@ -127,7 +103,6 @@ impl NativeCamera {
         Ok(permission_name(state).to_owned())
     }
 
-    /// Asks for the permission and reports how it ended.
     pub async fn request_permission(this: Instance<Self>) -> Result<String, JsError> {
         let state = this
             .with(|native| native.camera.request_permission())
@@ -135,7 +110,6 @@ impl NativeCamera {
         Ok(permission_name(state).to_owned())
     }
 
-    /// The platform's cameras.
     pub async fn devices(this: Instance<Self>) -> Result<Vec<NativeCameraInfo>, JsError> {
         let found = this
             .with(|native| native.camera.devices())
@@ -143,7 +117,6 @@ impl NativeCamera {
         Ok(found.into_iter().map(native_info).collect())
     }
 
-    /// Opens the camera `id` and answers its device handle.
     pub async fn open(this: Instance<Self>, id: String) -> Result<u32, JsError> {
         this.with(|native| {
             let device = native.camera.open(&CameraId(id)).map_err(into_js)?;
@@ -154,7 +127,6 @@ impl NativeCamera {
         })
     }
 
-    /// Captures one photo on the device `device`.
     pub async fn capture_photo(
         this: Instance<Self>,
         device: u32,
@@ -166,7 +138,6 @@ impl NativeCamera {
         Ok(native_photo(photo))
     }
 
-    /// Starts the preview of the device `device` and answers its handle.
     pub async fn start_preview(this: Instance<Self>, device: u32) -> Result<u32, JsError> {
         let found = this.with(|native| native.device(device))?;
         let preview = found.start_preview().map_err(into_js)?;
@@ -178,19 +149,16 @@ impl NativeCamera {
         }))
     }
 
-    /// The next frame of the preview `preview`.
     pub async fn next_frame(this: Instance<Self>, preview: u32) -> Result<NativeFrame, JsError> {
         let preview = this.with(|native| native.preview(preview))?;
         Ok(native_frame(preview.next_frame().map_err(into_js)?))
     }
 
-    /// Stops the preview `preview`.
     pub async fn close_preview(this: Instance<Self>, preview: u32) -> Result<(), JsError> {
         let preview = this.with(|native| native.preview(preview))?;
         preview.close().map_err(into_js)
     }
 
-    /// Starts a recording on the device `device`.
     pub async fn start_recording(
         this: Instance<Self>,
         device: u32,
@@ -212,7 +180,6 @@ impl NativeCamera {
         })
     }
 
-    /// The orientation the recording `recording` holds right now.
     pub async fn recording_orientation(
         this: Instance<Self>,
         recording: u32,
@@ -221,7 +188,6 @@ impl NativeCamera {
         Ok(orientation_name(session.orientation()).to_owned())
     }
 
-    /// Finishes the recording `recording` and answers its bytes.
     pub async fn stop_recording(
         this: Instance<Self>,
         recording: u32,
@@ -230,13 +196,11 @@ impl NativeCamera {
         Ok(native_recording(session.stop().map_err(into_js)?))
     }
 
-    /// Abandons the recording `recording`.
     pub async fn cancel_recording(this: Instance<Self>, recording: u32) -> Result<(), JsError> {
         let session = this.with(|native| native.recording(recording))?;
         session.cancel().map_err(into_js)
     }
 
-    /// Closes the device `device`.
     pub async fn close_device(this: Instance<Self>, device: u32) -> Result<(), JsError> {
         let device = this.with(|native| native.device(device))?;
         device.close().map_err(into_js)
@@ -244,7 +208,6 @@ impl NativeCamera {
 }
 
 impl NativeCamera {
-    // Locks span one lookup or insert and never wrap a backend call.
     fn handles(&self) -> MutexGuard<'_, Handles> {
         self.handles.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -280,7 +243,6 @@ impl Default for NativeCamera {
     }
 }
 
-/// The error a rejection carries: its message, and the `code` apps match on.
 fn into_js(error: CameraError) -> JsError {
     JsError::Error(error.kind().message().to_owned()).with_code(error.code())
 }
@@ -329,8 +291,6 @@ fn orientation_of(name: &str) -> Option<Orientation> {
     .find(|orientation| orientation_name(*orientation) == name)
 }
 
-/// The static name of a mime TSX sent. The empty string stays empty so the device refuses it as
-/// an invalid argument; a name the platforms do not carry cannot be delivered.
 fn mime_of(name: Option<String>, known: &[&'static str]) -> Result<Option<&'static str>, JsError> {
     let Some(name) = name else {
         return Ok(None);

@@ -1,7 +1,3 @@
-//! CameraX through a future JNI link (docs/brief.md). A camera held by another app maps to
-//! Busy (ERR_CAMERA_DEVICE_BUSY); lifecycle interruptions when the app is backgrounded surface
-//! as Interrupted at stop.
-
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -14,11 +10,9 @@ use crate::options::{
     RecordingOptions,
 };
 
-/// The native CameraX calls this bridge makes once a JNI backend lands.
 pub trait CameraXLink: Send + Sync {
     fn permission_probe(&self) -> LinkPermission;
     fn request_permission(&self) -> LinkPermission;
-    /// Consulted when a recording asks for audio.
     fn mic_permission_probe(&self) -> LinkPermission;
     fn device_list(&self) -> Result<Vec<CameraInfo>, LinkFailure>;
     fn open_device(&self, id: &CameraId) -> Result<(), LinkFailure>;
@@ -32,7 +26,6 @@ pub trait CameraXLink: Send + Sync {
     fn close_device(&self) -> Result<(), LinkFailure>;
 }
 
-/// What a link probe or request reports for a permission.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LinkPermission {
     Granted,
@@ -42,7 +35,6 @@ pub enum LinkPermission {
     Unavailable,
 }
 
-/// How a link call fails; bridge methods map these onto camera error kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LinkFailure {
     Busy,
@@ -54,7 +46,6 @@ pub enum LinkFailure {
     Unavailable,
 }
 
-/// The unwired link: every call resolves Unavailable, so no native code runs.
 pub struct NullLink;
 
 impl CameraXLink for NullLink {
@@ -111,9 +102,6 @@ impl CameraXLink for NullLink {
     }
 }
 
-/// An in-memory link: each call resolves the last armed script; unset resolves Unavailable.
-// Scripted links are test tooling; only the in-file tests construct them, so cfg(test)
-// keeps them out of the lib target, where they would be dead code.
 #[cfg(test)]
 pub struct ScriptedLink {
     state: Arc<Mutex<ScriptedState>>,
@@ -145,8 +133,6 @@ impl ScriptedLink {
         }
     }
 
-    // Every lock is short-lived inside one method and never held across another lock,
-    // so poisoning cannot occur; the guard is recovered regardless.
     fn lock(&self) -> MutexGuard<'_, ScriptedState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -312,13 +298,11 @@ impl CameraXLink for ScriptedLink {
     }
 }
 
-/// A camera backend over a CameraX link; maps link results onto camera errors.
 pub struct AndroidBackend<L: CameraXLink> {
     link: Arc<L>,
 }
 
 impl AndroidBackend<NullLink> {
-    /// Returns a backend over the unwired NullLink: every call resolves NotAvailable.
     pub fn new() -> Self {
         Self {
             link: Arc::new(NullLink),
@@ -327,7 +311,6 @@ impl AndroidBackend<NullLink> {
 }
 
 impl<L: CameraXLink> AndroidBackend<L> {
-    /// Returns a backend over the given link.
     pub fn with_link(link: Arc<L>) -> Self {
         Self { link }
     }
@@ -369,7 +352,6 @@ impl<L: CameraXLink + 'static> Backend for AndroidBackend<L> {
             Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
                 Err(CameraError::new(ErrorKind::NotAvailable))
             }
-            // Failures this call cannot produce still resolve once, as a coded error.
             Err(_) => Err(CameraError::new(ErrorKind::Backend)),
         }
     }
@@ -383,13 +365,11 @@ impl<L: CameraXLink + 'static> Backend for AndroidBackend<L> {
             Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
                 Err(CameraError::new(ErrorKind::NotAvailable))
             }
-            // Failures this call cannot produce still resolve once, as a coded error.
             Err(_) => Err(CameraError::new(ErrorKind::Backend)),
         }
     }
 }
 
-/// An open camera device; forwards to the link and maps failures.
 pub struct AndroidDevice<L: CameraXLink> {
     link: Arc<L>,
 }
@@ -403,7 +383,6 @@ impl<L: CameraXLink + 'static> DeviceBackend for AndroidDevice<L> {
             Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
                 Err(CameraError::new(ErrorKind::NotAvailable))
             }
-            // Failures this call cannot produce still resolve once, as a coded error.
             Err(_) => Err(CameraError::new(ErrorKind::Backend)),
         }
     }
@@ -416,7 +395,6 @@ impl<L: CameraXLink + 'static> DeviceBackend for AndroidDevice<L> {
             Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
                 Err(CameraError::new(ErrorKind::NotAvailable))
             }
-            // Failures this call cannot produce still resolve once, as a coded error.
             Err(_) => Err(CameraError::new(ErrorKind::Backend)),
         }
     }
@@ -425,7 +403,6 @@ impl<L: CameraXLink + 'static> DeviceBackend for AndroidDevice<L> {
         &self,
         options: &RecordingOptions,
     ) -> Result<Box<dyn RecordingBackend>, CameraError> {
-        // An audio recording clears the microphone gate before the link is asked to record.
         if options.audio {
             match self.link.mic_permission_probe() {
                 LinkPermission::Granted => Ok(()),
@@ -452,7 +429,6 @@ impl<L: CameraXLink + 'static> DeviceBackend for AndroidDevice<L> {
             Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
                 Err(CameraError::new(ErrorKind::NotAvailable))
             }
-            // Failures this call cannot produce still resolve once, as a coded error.
             Err(_) => Err(CameraError::new(ErrorKind::Backend)),
         }
     }
@@ -464,13 +440,11 @@ impl<L: CameraXLink + 'static> DeviceBackend for AndroidDevice<L> {
             Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
                 Err(CameraError::new(ErrorKind::NotAvailable))
             }
-            // Failures this call cannot produce still resolve once, as a coded error.
             Err(_) => Err(CameraError::new(ErrorKind::Backend)),
         }
     }
 }
 
-/// A live preview; frames come from the link's next_frame.
 pub struct AndroidPreview<L: CameraXLink> {
     link: Arc<L>,
 }
@@ -482,18 +456,15 @@ impl<L: CameraXLink> PreviewBackend for AndroidPreview<L> {
             Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
                 Err(CameraError::new(ErrorKind::NotAvailable))
             }
-            // Failures this call cannot produce still resolve once, as a coded error.
             Err(_) => Err(CameraError::new(ErrorKind::Backend)),
         }
     }
 
     fn close(&self) -> Result<(), CameraError> {
-        // The link layer has no preview teardown call; closing resolves right here.
         Ok(())
     }
 }
 
-/// An in-flight recording; stop and cancel forward to the link.
 pub struct AndroidRecording<L: CameraXLink> {
     link: Arc<L>,
 }
@@ -508,7 +479,6 @@ impl<L: CameraXLink> RecordingBackend for AndroidRecording<L> {
             Ok(recording) => Ok(recording),
             Err(LinkFailure::Interrupted) => Err(CameraError::new(ErrorKind::Interrupted)),
             Err(LinkFailure::Unavailable) => Err(CameraError::new(ErrorKind::NotAvailable)),
-            // Failures this call cannot produce still resolve once, as a coded error.
             Err(_) => Err(CameraError::new(ErrorKind::Backend)),
         }
     }
@@ -517,7 +487,6 @@ impl<L: CameraXLink> RecordingBackend for AndroidRecording<L> {
         match self.link.cancel_recording() {
             Ok(()) => Ok(()),
             Err(LinkFailure::Unavailable) => Err(CameraError::new(ErrorKind::NotAvailable)),
-            // Failures this call cannot produce still resolve once, as a coded error.
             Err(_) => Err(CameraError::new(ErrorKind::Backend)),
         }
     }
@@ -727,8 +696,6 @@ mod tests {
     #[test]
     fn frames_forward_to_the_link() {
         let (link, _camera) = scripted_camera();
-        // start_preview cannot be armed Ok on a scripted link, so the stream
-        // is built directly to reach the frame mappings.
         let stream = AndroidPreview {
             link: Arc::clone(&link),
         };
@@ -768,8 +735,6 @@ mod tests {
     fn interrupted_stop_maps_to_interrupted() {
         let (link, _camera) = scripted_camera();
         link.fail_stop_recording(LinkFailure::Interrupted);
-        // start_recording cannot be armed Ok on a scripted link, so the session
-        // is built directly to reach the stop mapping.
         let session = AndroidRecording {
             link: Arc::clone(&link),
         };
@@ -779,8 +744,6 @@ mod tests {
     #[test]
     fn stop_returns_the_scripted_recording() {
         let (link, _camera) = scripted_camera();
-        // start_recording cannot be armed Ok on a scripted link, so the session
-        // is built directly to reach the stop mapping.
         let session = AndroidRecording {
             link: Arc::clone(&link),
         };
@@ -813,8 +776,6 @@ mod tests {
     fn invalid_arguments_never_reach_the_link() {
         let (link, camera) = scripted_camera();
         link.set_open_device();
-        // The high level refuses before the backend runs: a link answer here
-        // would be NotAvailable, never InvalidArgument.
         assert_eq!(
             err_kind(camera.open(&CameraId(String::new()))),
             Some(ErrorKind::InvalidArgument)

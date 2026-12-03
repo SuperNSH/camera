@@ -1,7 +1,6 @@
 import { expect, test } from "nsh/test";
 import { CameraError, asCameraError, cameraError, type CameraErrorCode } from "../src";
 
-/** One entry per code in the union: a missing or invented code fails to type-check. */
 const MESSAGES: Record<CameraErrorCode, string> = {
   ERR_CAMERA_NOT_AVAILABLE: "No camera matches here: no device, an unknown id, or no capture service on this platform.",
   ERR_CAMERA_PERMISSION_DENIED: "The camera permission was declined. Grant it in the system settings.",
