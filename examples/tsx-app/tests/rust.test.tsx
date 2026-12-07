@@ -1,6 +1,6 @@
 import { expect, test } from "nsh/test";
-import { Camera } from "../src";
-import { rustBackend } from "../src/rust";
+import { Camera } from "nsh-camera";
+import { rustBackend } from "nsh-camera/rust";
 
 test("the crate answers not available through the native bridge", async () => {
   const camera = new Camera({ backend: rustBackend() });

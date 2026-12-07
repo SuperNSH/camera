@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { CameraError, asCameraError, cameraError, type CameraErrorCode } from "../src";
+import { CameraError, asCameraError, cameraError, type CameraErrorCode } from "nsh-camera";
 
 const MESSAGES: Record<CameraErrorCode, string> = {
   ERR_CAMERA_NOT_AVAILABLE: "No camera matches here: no device, an unknown id, or no capture service on this platform.",

@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { Camera, memoryBackend } from "../src";
+import { Camera, memoryBackend } from "nsh-camera";
 
 test("a camera with no backend has no capture service to ask", async () => {
   const camera = new Camera();

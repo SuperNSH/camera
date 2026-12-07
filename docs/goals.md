@@ -4,13 +4,13 @@ What this repo is building, the contract every implementation honors, and where 
 
 ## Goal
 
-Photo capture, video recording and live preview for Native Shell apps, as one Rust crate, `crates/nsh-camera`, and one TypeScript package, `packages/nsh-camera`, with the same API names and the same behavior. The surface: `devices()` and `open()`, `capture_photo()`, a recording through `start_recording()`, `stop()` and `cancel()`, preview frames through `next_frame()` and `close()`, permissions through `permission()` and `request_permission()`, and a running recording's orientation through `orientation()`, with `RecordingOptions.audio` carrying the microphone question.
+Photo capture, video recording and live preview for Native Shell apps, as one Rust crate at the repository root and one TypeScript module in `tsx/`, with the same API names and the same behavior. The surface: `devices()` and `open()`, `capture_photo()`, a recording through `start_recording()`, `stop()` and `cancel()`, preview frames through `next_frame()` and `close()`, permissions through `permission()` and `request_permission()`, and a running recording's orientation through `orientation()`, with `RecordingOptions.audio` carrying the microphone question.
 
-Tests run on both sides: a behavior change lands in both, with a test in both. The layout follows SuperNSH/biometrics — root workspace, crate in `crates/`, package in `packages/`, docs here, `examples/` later.
+Tests run on both sides: a behavior change lands in both, with a test in both. The layout is the org's unified root layout — crate package at the root, TSX in `tsx/`, docs here, and the demo, TSX app and Rust app in `examples/`.
 
 ## Platform scope
 
-Apple through AVFoundation, Android through CameraX, Windows and Linux through nokhwa — as link-layer seams in `crates/nsh-camera/src/platform/`. No native backend is wired this release: every unwired link resolves `ERR_CAMERA_NOT_AVAILABLE`, because no capture service exists on this platform until a native backend lands.
+Apple through AVFoundation, Android through CameraX, Windows and Linux through nokhwa — as link-layer seams in `src/platform/`. No native backend is wired this release: every unwired link resolves `ERR_CAMERA_NOT_AVAILABLE`, because no capture service exists on this platform until a native backend lands.
 
 Web stays out of scope. `docs/brief.md` names no web camera option — `camera_web` exists in the Flutter reference, but the brief's recommended path has no web. It is enumerated in `docs/parity.md` only to say Not covered.
 
@@ -33,7 +33,7 @@ Every implementation, real or fake, honors these rules.
 
 ## The error table
 
-`crates/nsh-camera/src/error.rs` and `packages/nsh-camera/src/errors.ts` define exactly these 14 kinds and stable codes, no more and no fewer. The Meaning column is the exact sentence the Rust `Display` writes and the TypeScript `MESSAGES` object carries, word for word.
+`src/error.rs` and `tsx/errors.ts` define exactly these 14 kinds and stable codes, no more and no fewer. The Meaning column is the exact sentence the Rust `Display` writes and the TypeScript `MESSAGES` object carries, word for word.
 
 | Kind | Code | Meaning | What maps onto it |
 |---|---|---|---|
@@ -54,7 +54,7 @@ Every implementation, real or fake, honors these rules.
 
 ## The edge-case table
 
-Every reference edge case, mapped to its named test on both sides. The names are the contract: the Rust function in `crates/nsh-camera/tests/edge_cases.rs` and the TypeScript title in `packages/nsh-camera/tests/edge-cases.test.tsx` are exactly these.
+Every reference edge case, mapped to its named test on both sides. The names are the contract: the Rust function in `tests/edge_cases.rs` and the TypeScript title in `examples/tsx-app/tests/edge-cases.test.tsx` are exactly these.
 
 | Edge case | Rust test | TypeScript test |
 |---|---|---|
@@ -80,11 +80,11 @@ These are the finish conditions, not a status report; `docs/parity.md` tracks wh
 
 | Criterion | Proven by |
 |---|---|
-| One stable code and one locked sentence per failure mode, the same 14 on both sides | `crates/nsh-camera/tests/error_codes.rs` (`every_kind_carries_its_locked_sentence`); `packages/nsh-camera/tests/errors.test.tsx` |
-| Every call resolves exactly once, and later calls on a resolved operation get `ERR_CAMERA_ALREADY_RESOLVED` | `crates/nsh-camera/tests/exactly_once.rs`; `packages/nsh-camera/tests/device.test.tsx` |
+| One stable code and one locked sentence per failure mode, the same 14 on both sides | `tests/error_codes.rs` (`every_kind_carries_its_locked_sentence`); `examples/tsx-app/tests/errors.test.tsx` |
+| Every call resolves exactly once, and later calls on a resolved operation get `ERR_CAMERA_ALREADY_RESOLVED` | `tests/exactly_once.rs`; `examples/tsx-app/tests/device.test.tsx` |
 | The reference edge cases behave as mapped above | the edge-case table |
-| Scripted fake and memory backends drive the whole surface without a device | `crates/nsh-camera/tests/fake_backend.rs`; `packages/nsh-camera/tests/camera.test.tsx` and `packages/nsh-camera/tests/device.test.tsx` |
-| Every unwired bridge resolves `ERR_CAMERA_NOT_AVAILABLE` | `crates/nsh-camera/tests/bridges.rs`: `apple_bridge_reports_not_available`, `android_bridge_reports_not_available`, `windows_bridge_reports_not_available`, `linux_bridge_reports_not_available`, `unsupported_default_backend_reports_not_available` |
+| Scripted fake and memory backends drive the whole surface without a device | `tests/fake_backend.rs`; `examples/tsx-app/tests/camera.test.tsx` and `examples/tsx-app/tests/device.test.tsx` |
+| Every unwired bridge resolves `ERR_CAMERA_NOT_AVAILABLE` | `tests/bridges.rs`: `apple_bridge_reports_not_available`, `android_bridge_reports_not_available`, `windows_bridge_reports_not_available`, `linux_bridge_reports_not_available`, `unsupported_default_backend_reports_not_available` |
 | Rust gates and the TypeScript typecheck, build and test pass | `.github/workflows/ci.yml`, which never runs on a developer machine |
 
 ## Non-goals
