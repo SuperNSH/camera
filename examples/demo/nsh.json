@@ -1,0 +1,11 @@
+{
+  "name": "Camera demo",
+  "id": "dev.supernsh.camera.demo",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "capabilities": {},
+  "dependencies": {
+    "nsh-camera": { "path": "../.." }
+  }
+}

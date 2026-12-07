@@ -1,5 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
-import { asCameraError, Camera, memoryBackend } from "./src";
+import { asCameraError, Camera, memoryBackend } from "nsh-camera";
 
 const backend = memoryBackend({ devices: [{ id: "demo", name: "Demo camera", position: "back" }] });
 const camera = new Camera({ backend });

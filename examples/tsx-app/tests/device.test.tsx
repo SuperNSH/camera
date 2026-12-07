@@ -1,5 +1,5 @@
 import { expect, test } from "nsh/test";
-import { Camera, memoryBackend } from "../src";
+import { Camera, memoryBackend } from "nsh-camera";
 
 async function openDevice() {
   const backend = memoryBackend();

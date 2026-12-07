@@ -12,6 +12,9 @@ Hard rules for humans and coding agents in this repo.
 - An operation resolves exactly once: success, a coded failure, or a cancel. It never hangs.
 - Keep the Rust and TypeScript versions' semantics the same. A behavior change lands in both, with a test in both.
 - Status claims in README and docs must match what CI runs. A claim with no passing run is unverified.
+- No native capture backend is wired. Every platform seam resolves `ERR_CAMERA_NOT_AVAILABLE`; wiring one means implementing its link trait, not changing the public API.
+- The 14 error codes and their sentences are locked on both sides. Change the Rust `ErrorKind` and the TypeScript `MESSAGES` together, with tests on both sides.
+- The demo runs on the memory backend so it packages everywhere. Do not give it a dependency that only one platform can build.
 
 ## Releasing
 
