@@ -1,10 +1,22 @@
-[workspace]
-members = ["crates/nsh-camera"]
-resolver = "3"
-
-[workspace.package]
+[package]
+name = "nsh-camera"
+description = "Photo capture, video recording and live preview for Native Shell apps"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/SuperNSH/camera"
 authors = ["hmziqrs"]
+readme = "README.md"
+keywords = ["nshm", "nsh", "camera", "photo", "video"]
+include = ["/Cargo.toml", "/LICENSE", "/README.md", "/nsh.json", "/src/**", "/tsx/**"]
+
+[workspace]
+exclude = ["examples"]
+resolver = "3"
+
+[lib]
+name = "nsh_camera"
+path = "src/lib.rs"
+
+[dependencies]
+nsh-core = "0.8.1"
