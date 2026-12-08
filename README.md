@@ -61,7 +61,7 @@ fn capture(camera: &Camera) -> Result<Vec<u8>, nsh_camera::CameraError> {
 }
 ```
 
-`Camera::new()` uses the platform backend, which is not wired yet. The `FakeBackend` in `nsh_camera` scripts a camera for tests, and `examples/rust-app` is a complete app with a headless test.
+`Camera::new()` uses the default backend, which is not wired yet; the platform seams are in `src/platform/`. The `FakeBackend` in `nsh_camera` scripts a camera for tests, and `examples/rust-app` is a complete app with a headless test.
 
 ## Install and use it in TSX
 
