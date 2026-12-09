@@ -10,7 +10,7 @@ Consequence: two test suites, one per side, and CI gates both. Every rule in `do
 
 ## The crate depends on nsh-core only
 
-One dependency, `nsh-core = "0.8.1"`, for the TSX binding below: no `nokhwa`, no `objc2`, no JNI. `docs/brief.md`'s rule is that a version is checked on the registry before it is pinned, and a native backend built on unverified dependencies would be unwritable.
+One dependency, `nsh-core = "0.9.0"`, for the TSX binding below: no `nokhwa`, no `objc2`, no JNI. `docs/brief.md`'s rule is that a version is checked on the registry before it is pinned, and a native backend built on unverified dependencies would be unwritable.
 
 Consequence: `src/platform/` holds link-layer seams, one per platform, and every unwired link resolves `ERR_CAMERA_NOT_AVAILABLE` everywhere. The whole contract — exactly-once, the 14 codes, the edge cases — ships testable through the fake backend, and a native backend later drops in behind its seam without changing a rule.
 
@@ -58,7 +58,7 @@ The running session resolves at the first of `stop()` or `cancel()`. A later `st
 
 Nothing external is pinned this release. The nokhwa, CameraX and AVFoundation wrappers stay unpinned until checked on the registry, as `docs/brief.md` requires; versions and licences are unverified until then.
 
-The NSH relationship is settled, per `.refs/nsh`: TSX apps import `"nsh"` (`mount`, `signal`, `Text`, `View`) and `"nsh/test"` (`test`, `expect`), and this package follows biometrics' consumption pattern. CI installs NSH with the same installer biometrics uses, at 0.8.1 since the unified layout migration (2026-12-08; 0.8.0 before).
+The NSH relationship is settled, per `.refs/nsh`: TSX apps import `"nsh"` (`mount`, `signal`, `Text`, `View`) and `"nsh/test"` (`test`, `expect`), and this package follows biometrics' consumption pattern. CI installs NSH with the same installer biometrics uses, at 0.9.0 (0.8.1 since the unified layout migration on 2026-12-08; 0.8.0 before).
 
 ## The STEP 0 reference set
 
