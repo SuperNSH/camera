@@ -48,7 +48,7 @@ Add the crate to `Cargo.toml`:
 
 ```toml
 [dependencies]
-nsh-camera = "0.2"
+nsh-camera = "0.3"
 ```
 
 ```rust
