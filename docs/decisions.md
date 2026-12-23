@@ -10,7 +10,7 @@ Consequence: two test suites, one per side, and CI gates both. Every rule in `do
 
 ## The crate depends on nsh-core only
 
-One dependency, `nsh-core = "0.10.1"`, for the TSX binding below: no `nokhwa`, no `objc2`, no JNI. `docs/brief.md`'s rule is that a version is checked on the registry before it is pinned, and a native backend built on unverified dependencies would be unwritable.
+One dependency, `nsh-core = "0.11.0"`, for the TSX binding below: no `nokhwa`, no `objc2`, no JNI. `docs/brief.md`'s rule is that a version is checked on the registry before it is pinned, and a native backend built on unverified dependencies would be unwritable.
 
 Consequence: `src/platform/` holds link-layer seams, one per platform, and every unwired link resolves `ERR_CAMERA_NOT_AVAILABLE` everywhere. The whole contract — exactly-once, the 14 codes, the edge cases — ships testable through the fake backend, and a native backend later drops in behind its seam without changing a rule.
 
