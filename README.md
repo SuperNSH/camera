@@ -114,11 +114,11 @@ The seams compile for every target, so the API and the error contract are checke
 CI runs on every push to `master` and on pull requests:
 
 - **Format**: `cargo fmt --all -- --check` for the root crate and `examples/rust-app`.
-- **Rust** on Linux, macOS and Windows: Clippy with `-D warnings` over all targets and the test suite for `nsh-camera` and `examples/rust-app`.
+- **Rust** on Linux, macOS and Windows: Clippy with `-D warnings` over all targets and the test suite for `nsh-camera` and `examples/rust-app`. The macOS job also runs Clippy for iOS and the iOS simulator.
 - **Package**: `scripts/publish-crates.sh verify` and `scripts/check-nsh-add.sh`, which installs the packaged `.crate` into a fresh TSX app with `nsh add --path` and checks the exports.
-- **Cross-check** for iOS, the iOS simulator, Android and wasm: Clippy for each target, which compiles each platform's seam.
+- **Cross-check** for Android and wasm: Clippy for each target, which compiles each platform's seam.
 - **TypeScript**: `nsh check`, `nsh build` with no warnings, and `nsh test` in `examples/tsx-app`, plus `nsh check` in `examples/demo`.
-- **Demo**, on `master` only (or manual dispatch with `demo: true`): NSH 0.11.0 packages `examples/demo` for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds.
+- **Demo**, on `master` only (or manual dispatch with `demo: true`): NSH 0.11.0 packages `examples/demo` for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The Apple builds are added once GitHub has a free Mac; until then the release keeps the previous ones.
 - **Pages**, on `master` only: the demo's web build is deployed to GitHub Pages at https://supernsh.github.io/camera/.
 
 No camera has been opened in CI. Real capture, permission prompts and interruptions stay unverified until a native backend is wired. `docs/parity.md` tracks the evidence.
