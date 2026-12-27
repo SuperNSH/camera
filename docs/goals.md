@@ -10,7 +10,7 @@ Tests run on both sides: a behavior change lands in both, with a test in both. T
 
 ## Platform scope
 
-Apple through AVFoundation, Android through CameraX, Windows through Media Foundation and Linux through nokhwa, each behind a link-layer seam in `src/platform/`. `default_backend()` picks the one for the target. Apple and Windows are wired. A platform that is not wired resolves `ERR_CAMERA_NOT_AVAILABLE`.
+Apple through AVFoundation, Android through Camera2, Windows through Media Foundation and Linux through nokhwa, each behind a link-layer seam in `src/platform/`. `default_backend()` picks the one for the target. Apple, Android and Windows are wired. A platform that is not wired resolves `ERR_CAMERA_NOT_AVAILABLE`.
 
 Web stays out of scope. `docs/brief.md` names no web camera option — `camera_web` exists in the Flutter reference, but the brief's recommended path has no web. It is enumerated in `docs/parity.md` only to say Not covered.
 
@@ -30,6 +30,7 @@ Every implementation, real or fake, honors these rules.
 - An orientation change while recording is not an error: the session keeps running and `orientation()` reports the new value. A locked orientation the platform cannot honor fails the recording at start with `Err(ERR_CAMERA_ORIENTATION_UNSUPPORTED)`.
 - An OS interruption while recording — the app backgrounded, a phone call — surfaces at `stop()` as `Err(ERR_CAMERA_INTERRUPTED)`.
 - A link layer that is not wired resolves `Err(ERR_CAMERA_NOT_AVAILABLE)` everywhere.
+- Android may ask twice: a first decline resolves `Err(ERR_CAMERA_PERMISSION_DENIED)`, and `request_permission()` prompts again. Once Android stops prompting it resolves `Err(ERR_CAMERA_PERMISSION_PERMANENTLY_DENIED)`.
 
 ## The error table
 
@@ -89,6 +90,7 @@ These are the finish conditions, not a status report; `docs/parity.md` tracks wh
 | The Windows backend lists, takes photos, previews, records MP4, follows the privacy switch and survives unplugging | `tests/windows-camera/` against a virtual camera on the Windows 11 arm64 runner |
 | Windows writes H.264 and AAC into an MP4 and encodes JPEG | `src/platform/windows/writer.rs` and `media.rs` on the Windows runner |
 | The Apple backend lists cameras, refuses an unknown one and writes H.264 and AAC into an MP4 | `src/platform/apple/system.rs` and `writer_tests.rs` on the macOS runner, which has no camera |
+| Android captures, records and survives the background | the `android-camera` CI job on API 30 and 34 emulators |
 | Rust gates and the TypeScript typecheck, build and test pass | `.github/workflows/ci.yml`, which never runs on a developer machine |
 
 ## Non-goals

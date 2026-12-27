@@ -316,6 +316,68 @@ jobs:
       - name: Drive the virtual camera
         run: cargo test --manifest-path tests/windows-camera/Cargo.toml -- --test-threads=1 --nocapture
 
+  android-camera:
+    name: camera on an Android emulator (API ${{ matrix.api }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+          targets: x86_64-linux-android
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Linux packages
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES ffmpeg
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # why: kache saves even when a job fails, and GitHub never replaces a saved cache, so it starts after installs.
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: android-camera
+          cache-key-prefix: kache-android-camera
+          max-size: 2GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
+      - name: Package the camera check
+        working-directory: examples/android-camera
+        run: nsh package --target android --abi x86_64 --out "$RUNNER_TEMP/out"
+      - name: Turn on KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Permissions, photos, preview and recording on the emulated camera
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          ram-size: 4096M
+          emulator-boot-timeout: 1200
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back emulated -camera-front emulated
+          script: bash scripts/check-android-camera.sh "$(ls "$RUNNER_TEMP"/out/*.apk)" "$RUNNER_TEMP/camera"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-camera-api${{ matrix.api }}
+          path: ${{ runner.temp }}/camera
+          if-no-files-found: ignore
+
   typescript:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -448,7 +510,7 @@ jobs:
 
   publish:
     name: publish the latest build
-    needs: [format, rust, package, cross-check, windows-camera, typescript, linux-capture, demo]
+    needs: [format, rust, package, cross-check, windows-camera, android-camera, typescript, linux-capture, demo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 45

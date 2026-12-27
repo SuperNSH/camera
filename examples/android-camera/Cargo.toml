@@ -1,0 +1,16 @@
+[package]
+name = "camera-check"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+log = "0.4"
+nsh-base = "0.11.1"
+nsh-core = "0.11.1"
+nsh-camera = { path = "../.." }
+
+[target.'cfg(target_os = "android")'.dependencies]
+nsh-platform-android = { version = "0.11.1", default-features = false }

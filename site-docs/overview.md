@@ -1,6 +1,6 @@
 ---
 title: Overview & Installation
-summary: A camera API for Native Shell apps in Rust and TSX. Real capture works on macOS, iOS and Windows; other platforms are not wired yet.
+summary: A camera API for Native Shell apps in Rust and TSX. Real capture works on macOS, iOS, Android and Windows; other platforms are not wired yet.
 ---
 
 ## What it is
@@ -72,7 +72,7 @@ pub fn take_photo() -> Result<Photo, CameraError> {
 | Platform | Backend | Today |
 |---|---|---|
 | macOS, iOS | AVFoundation | Builds and passes tests in CI. Not yet tried on a real device |
-| Android | CameraX | Not wired: `ERR_CAMERA_NOT_AVAILABLE` |
+| Android 8.0 and later | Camera2 | Builds and passes tests in CI. Not yet tried on a real device |
 | Windows | Media Foundation | Builds and passes tests in CI. Not yet tried on a real device |
 | Linux | nokhwa | Not wired: `ERR_CAMERA_NOT_AVAILABLE` |
 | Web | none | Out of scope |
@@ -84,6 +84,7 @@ pub fn take_photo() -> Result<Photo, CameraError> {
 - `new Camera()` in TSX has no backend and only returns `ERR_CAMERA_NOT_AVAILABLE`. Pass `rustBackend()` from `nsh-camera/rust` to reach the platform camera.
 - `Camera::new()` in Rust uses the platform camera. Its calls can block, so run them off the UI thread.
 - On Windows there is no permission prompt: the privacy switches in Settings decide. HEIF needs codecs from the Microsoft Store, a camera always reports `landscape-left`, and Windows N editions need the Media Feature Pack.
+- On Android the app must be in the foreground. In the background a running recording is discarded and `stop` returns `ERR_CAMERA_INTERRUPTED`.
 - There is no preview view. Preview is a stream you read one frame at a time, as tightly packed RGBA8.
 - Recordings are returned as bytes in memory, not as files.
 

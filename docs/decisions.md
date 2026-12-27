@@ -10,7 +10,7 @@ Consequence: two test suites, one per side, and CI gates both. Every rule in `do
 
 ## The crate depends on nsh-core and each platform's own bindings
 
-`nsh-core = "0.11.1"` for the TSX binding below. Platform crates are target dependencies, so a build only compiles its own. Apple uses the `objc2` family.
+`nsh-core = "0.11.1"` for the TSX binding below. Platform crates are target dependencies, so a build only compiles its own. Apple uses the `objc2` family. Android uses `jni`, `ndk-context` and `nsh-platform-android`.
 
 `src/platform/` holds one link-layer seam per platform, so the scripted tests run on every host. `new()` on a platform backend is unwired and answers `ERR_CAMERA_NOT_AVAILABLE`; `default_backend()` picks the wired one for the target.
 
@@ -73,13 +73,21 @@ Flutter's guard is the model: `startRecording` called twice throws `A video reco
 
 The running session resolves at the first of `stop()` or `cancel()`. A later `stop()`, a later `cancel()`, and a `cancel()` after a failed `stop()` all resolve `ERR_CAMERA_ALREADY_RESOLVED`. One session, one resolution.
 
+## Android uses Camera2 and MediaRecorder
+
+NSH resolves no Maven dependency and an app must not edit Gradle files, so CameraX would mean vendoring its whole dependency tree. Camera2 and `MediaRecorder` are part of the system and write H.264 and AAC into MP4. The NDK camera has no MP4 recorder.
+
+`build.rs` compiles the Java in `android/src` for Android targets and the library loads it at run time, so no binary is committed.
+
+Android reports "never asked" and "refused once" alike, so the crate remembers a refusal. Orientation is the display's rotation, so an app locked to portrait reports portrait. When the last activity stops, the camera is released and a running recording is deleted.
+
 ## Web stays out of scope
 
 `docs/brief.md` names no web camera option. `camera_web` exists in the Flutter reference, but the brief's recommended path — nokhwa on desktop, CameraX and AVFoundation behind one native trait per platform — has no web, so there is no web backend and no web surface here. `camera_web` is enumerated in `docs/parity.md` only to say Not covered.
 
 ## Versions
 
-Each platform's crates are checked on the registry before they are pinned, as `docs/brief.md` requires. Apple: `objc2` 0.6 with the 0.3 framework crates.
+Each platform's crates are checked on the registry before they are pinned, as `docs/brief.md` requires. Apple: `objc2` 0.6 with the 0.3 framework crates. Android: `jni` 0.22.4, `ndk-context` 0.1.1 and `nsh-platform-android` 0.11.1.
 
 The NSH relationship is settled, per `.refs/nsh`: TSX apps import `"nsh"` (`mount`, `signal`, `Text`, `View`) and `"nsh/test"` (`test`, `expect`), and this package follows biometrics' consumption pattern. CI installs NSH with the same installer biometrics uses, at 0.10.1 (0.10.0 earlier on 2026-12-18; 0.9.0 since 2026-12-09; 0.8.1 since the unified layout migration on 2026-12-08; 0.8.0 before).
 
