@@ -10,7 +10,7 @@ Tests run on both sides: a behavior change lands in both, with a test in both. T
 
 ## Platform scope
 
-Apple through AVFoundation, Android through CameraX, Windows and Linux through nokhwa, each behind a link-layer seam in `src/platform/`. `default_backend()` picks the one for the target. Apple is wired. A platform that is not wired resolves `ERR_CAMERA_NOT_AVAILABLE`.
+Apple through AVFoundation, Android through Camera2, Windows and Linux through nokhwa, each behind a link-layer seam in `src/platform/`. `default_backend()` picks the one for the target. Apple and Android are wired. A platform that is not wired resolves `ERR_CAMERA_NOT_AVAILABLE`.
 
 Web stays out of scope. `docs/brief.md` names no web camera option — `camera_web` exists in the Flutter reference, but the brief's recommended path has no web. It is enumerated in `docs/parity.md` only to say Not covered.
 
@@ -30,6 +30,7 @@ Every implementation, real or fake, honors these rules.
 - An orientation change while recording is not an error: the session keeps running and `orientation()` reports the new value. A locked orientation the platform cannot honor fails the recording at start with `Err(ERR_CAMERA_ORIENTATION_UNSUPPORTED)`.
 - An OS interruption while recording — the app backgrounded, a phone call — surfaces at `stop()` as `Err(ERR_CAMERA_INTERRUPTED)`.
 - A link layer that is not wired resolves `Err(ERR_CAMERA_NOT_AVAILABLE)` everywhere.
+- Android may ask twice: a first decline resolves `Err(ERR_CAMERA_PERMISSION_DENIED)`, and `request_permission()` prompts again. Once Android stops prompting it resolves `Err(ERR_CAMERA_PERMISSION_PERMANENTLY_DENIED)`.
 
 ## The error table
 
@@ -86,6 +87,7 @@ These are the finish conditions, not a status report; `docs/parity.md` tracks wh
 | Scripted fake and memory backends drive the whole surface without a device | `tests/fake_backend.rs`; `examples/tsx-app/tests/camera.test.tsx` and `examples/tsx-app/tests/device.test.tsx` |
 | Every unwired bridge resolves `ERR_CAMERA_NOT_AVAILABLE` | `tests/bridges.rs`: `apple_bridge_reports_not_available`, `android_bridge_reports_not_available`, `windows_bridge_reports_not_available`, `linux_bridge_reports_not_available`, `unsupported_backend_reports_not_available` |
 | Dropping a device, preview or recording releases it | `tests/release.rs` |
+| Android captures, records and survives the background | the `android-camera` CI job on API 30 and 34 emulators |
 | Rust gates and the TypeScript typecheck, build and test pass | `.github/workflows/ci.yml`, which never runs on a developer machine |
 
 ## Non-goals

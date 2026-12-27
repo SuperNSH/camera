@@ -1,0 +1,8 @@
+{
+  "name": "Camera check",
+  "id": "dev.supernsh.camera.check",
+  "version": "0.1.0",
+  "build": 1,
+  "rust": ".",
+  "root": "App"
+}
