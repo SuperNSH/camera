@@ -40,10 +40,29 @@ fn android_bridge_reports_not_available() {
     assert_unwired_reports_not_available(&camera);
 }
 
+#[cfg(not(windows))]
 #[test]
 fn windows_bridge_reports_not_available() {
     let camera = Camera::with_backend(Arc::new(WindowsBackend::new()));
     assert_unwired_reports_not_available(&camera);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_bridge_answers_every_call_on_a_machine_without_that_camera() {
+    let camera = Camera::with_backend(Arc::new(WindowsBackend::new()));
+
+    camera
+        .permission()
+        .expect("the privacy setting can be read");
+    let devices = camera.devices().expect("cameras can be listed");
+    assert!(devices.iter().all(|info| !info.id.0.is_empty()));
+
+    let error = camera
+        .open(&CameraId("no such camera".to_string()))
+        .err()
+        .expect("open an unknown id");
+    assert_eq!(error.code(), "ERR_CAMERA_NOT_AVAILABLE");
 }
 
 #[test]

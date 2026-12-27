@@ -144,6 +144,46 @@ jobs:
           echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
       - run: cargo clippy -p nsh-camera --target ${{ matrix.target }} --all-features -- -D warnings
 
+  windows-camera:
+    name: windows virtual camera (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    env:
+      CAMERA_CLASS: HKLM\SOFTWARE\Classes\CLSID\{5B0F1C2E-7A4D-4E0B-9A51-3C6E2D7F8A10}\InprocServer32
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: camera-${{ matrix.os }}
+          cache-key-prefix: kache-camera-${{ matrix.os }}
+          max-size: 2GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
+      - run: cargo fmt --manifest-path tests/windows-camera/Cargo.toml --check
+      - run: cargo clippy --manifest-path tests/windows-camera/Cargo.toml --all-targets -- -D warnings
+      # why: the Windows camera service runs as LocalService and only loads media sources registered for the machine.
+      - name: Register the virtual camera
+        shell: pwsh
+        run: |
+          cargo build --manifest-path tests/windows-camera/Cargo.toml
+          $folder = Join-Path $env:ProgramFiles nsh-virtual-camera
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          Copy-Item tests/windows-camera/target/debug/windows_camera.dll $folder
+          reg add $env:CAMERA_CLASS /ve /t REG_SZ /d (Join-Path $folder windows_camera.dll) /f
+          reg add $env:CAMERA_CLASS /v ThreadingModel /t REG_SZ /d Both /f
+      - name: Drive the virtual camera
+        run: cargo test --manifest-path tests/windows-camera/Cargo.toml -- --test-threads=1 --nocapture
+
   typescript:
     runs-on: ubuntu-latest
     timeout-minutes: 45
