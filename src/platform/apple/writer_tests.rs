@@ -122,16 +122,13 @@ fn silence(index: i64) -> CFRetained<CMSampleBuffer> {
 }
 
 fn record(writer: &mut Mp4Writer, frames: u64) {
-    let mut index = 0;
     for _ in 0..1000 {
         if writer.frames() == frames {
             return;
         }
         let before = writer.frames();
-        writer.append_video(&picture(index));
-        if writer.frames() > before {
-            index += 1;
-        } else {
+        writer.append_video(&picture(before as i64));
+        if writer.frames() == before {
             thread::sleep(Duration::from_millis(5));
         }
     }
