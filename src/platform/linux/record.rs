@@ -4,7 +4,7 @@ use std::{
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -30,48 +30,43 @@ const AAC_ENCODERS: [&str; 3] = ["avenc_aac", "voaacenc", "fdkaacenc"];
 struct H264 {
     element: &'static str,
     pixels: &'static str,
-    packaging: &'static str,
 }
-
-const PARSED: &str = "h264parse";
-// why: h264parse can split one x264enc buffer in two, and mp4mux fails on the half without a PTS.
-const PACKAGED: &str = "video/x-h264,stream-format=avc,alignment=au";
 
 const H264_ENCODERS: [H264; 6] = [
     H264 {
         element: "x264enc",
         pixels: "I420",
-        packaging: PACKAGED,
     },
     H264 {
         element: "openh264enc",
         pixels: "I420",
-        packaging: PARSED,
     },
     H264 {
         element: "vah264enc",
         pixels: "NV12",
-        packaging: PARSED,
     },
     H264 {
         element: "vah264lpenc",
         pixels: "NV12",
-        packaging: PARSED,
     },
     H264 {
         element: "vaapih264enc",
         pixels: "NV12",
-        packaging: PARSED,
     },
     H264 {
         element: "v4l2h264enc",
         pixels: "NV12",
-        packaging: PARSED,
     },
 ];
 
+// why: an audio clock advances in steps, and h264parse drops the PTS of a frame that repeats one.
+fn stamp(last: Option<gst::ClockTime>, now: gst::ClockTime) -> gst::ClockTime {
+    last.map_or(now, |last| now.max(last + gst::ClockTime::MSECOND))
+}
+
 pub(super) struct Feed {
     source: gst_app::AppSrc,
+    last: Mutex<Option<gst::ClockTime>>,
 }
 
 impl Feed {
@@ -80,10 +75,13 @@ impl Feed {
         else {
             return;
         };
+        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        let time = stamp(*last, now);
+        *last = Some(time);
         let mut buffer = buffer.copy();
         {
             let buffer = buffer.make_mut();
-            buffer.set_pts(now);
+            buffer.set_pts(time);
             buffer.set_dts(None);
             buffer.set_duration(None);
         }
@@ -220,9 +218,7 @@ impl Recorder {
 fn video_encoders() -> Vec<H264> {
     H264_ENCODERS
         .into_iter()
-        .filter(|encoder| {
-            installed(encoder.element) && (encoder.packaging != PARSED || installed(PARSED))
-        })
+        .filter(|encoder| installed(encoder.element))
         .collect()
 }
 
@@ -240,7 +236,7 @@ pub(super) fn check(options: &RecordingOptions) -> Result<(), LinkFailure> {
     {
         return Err(LinkFailure::Orientation);
     }
-    let needed = ["appsrc", "videoconvert", "mp4mux", "filesink"];
+    let needed = ["appsrc", "videoconvert", "h264parse", "mp4mux", "filesink"];
     if !needed.into_iter().all(installed) {
         return Err(LinkFailure::Unavailable);
     }
@@ -368,8 +364,8 @@ fn attempt(
     let pipeline = launch(&format!(
         "mp4mux name=mux ! filesink name=file async=false \
          appsrc name=picture format=time is-live=true ! queue ! videoconvert ! \
-         video/x-raw,format={} ! {} name=encoder ! {} ! queue name=coded ! mux. {audio}",
-        encoder.pixels, encoder.element, encoder.packaging
+         video/x-raw,format={} ! {} name=encoder ! h264parse name=coded ! queue ! mux. {audio}",
+        encoder.pixels, encoder.element
     ))?;
     element(&pipeline, "file")?.set_property("location", folder.file());
     tune(&element(&pipeline, "encoder")?, encoder.element, mode);
@@ -417,7 +413,10 @@ fn attempt(
 
     let recorder = Recorder {
         pipeline,
-        feed: Arc::new(Feed { source }),
+        feed: Arc::new(Feed {
+            source,
+            last: Mutex::new(None),
+        }),
         microphone,
         progress,
         camera: Arc::clone(camera),
@@ -466,6 +465,15 @@ mod tests {
             ..options()
         };
         assert_eq!(check(&turned), Err(LinkFailure::Orientation));
+    }
+
+    #[test]
+    fn video_times_always_move_forward() {
+        let at = gst::ClockTime::from_mseconds;
+        assert_eq!(stamp(None, at(10)), at(10));
+        assert_eq!(stamp(Some(at(10)), at(43)), at(43));
+        assert_eq!(stamp(Some(at(10)), at(10)), at(11));
+        assert_eq!(stamp(Some(at(10)), at(9)), at(11));
     }
 
     #[test]

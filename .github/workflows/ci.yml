@@ -210,7 +210,7 @@ jobs:
           cargo test -p nsh-camera --test linux_capture -- --ignored --exact loopback_cameras_give_photos_frames_and_recordings
           for clip in "$NSH_CAMERA_OUT"/*.mp4; do
             ffprobe -v error -show_entries stream=codec_name -of csv=p=0 "$clip" | grep -qx h264
-            ffmpeg -v error -i "$clip" -f null -
+            test -z "$(ffmpeg -v error -i "$clip" -f null - 2>&1)"
           done
       - name: Refuse to record without an H.264 encoder
         run: |
