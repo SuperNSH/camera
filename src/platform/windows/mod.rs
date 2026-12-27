@@ -337,7 +337,7 @@ impl WindowsLink for ScriptedLink {
     }
 }
 
-pub struct WindowsBackend<L: WindowsLink = NullLink> {
+pub struct WindowsBackend<L: WindowsLink> {
     link: Arc<L>,
 }
 
