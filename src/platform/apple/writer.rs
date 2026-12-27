@@ -81,7 +81,8 @@ impl Mp4Writer {
         // SAFETY: the URL is a file URL with nothing at it.
         let writer = unsafe { AVAssetWriter::assetWriterWithURL_fileType_error(&url, file_type) }
             .map_err(|error| LinkFailure::Failed(error.code() as i64))?;
-        let video = input(&writer, video_type, &video_settings(width, height)?)?;
+        let settings = video_settings(width, height)?;
+        let video = input(&writer, video_type, &settings)?;
         let audio = match audio {
             true => Some(input(&writer, audio_type, &audio_settings())?),
             false => None,
