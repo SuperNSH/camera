@@ -106,7 +106,7 @@ fn child<'a>(mut boxes: &'a [u8], name: &[u8; 4]) -> Option<&'a [u8]> {
 fn number(bytes: &[u8]) -> u64 {
     bytes
         .iter()
-        .fold(0, |total, byte| total << 8 | u64::from(*byte))
+        .fold(0, |total, byte| (total << 8) | u64::from(*byte))
 }
 
 fn sweep() -> usize {
