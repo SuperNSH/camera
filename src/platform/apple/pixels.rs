@@ -15,7 +15,7 @@ pub(super) fn rgba_from_bgra(
     }
     let mut out = Vec::with_capacity(row * height);
     for line in source.chunks(stride).take(height) {
-        for pixel in line[..row].chunks_exact(4) {
+        for pixel in line[..row].as_chunks::<4>().0 {
             out.extend_from_slice(&[pixel[2], pixel[1], pixel[0], pixel[3]]);
         }
     }
