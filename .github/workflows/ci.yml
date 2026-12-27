@@ -193,6 +193,31 @@ jobs:
         run: |
           cp ../../scripts/linux-capture.test.tsx tests/linux-capture.test.tsx
           nsh test
+      - name: Record without a microphone
+        run: |
+          export NSH_CAMERA_OUT="$RUNNER_TEMP/captured"
+          PULSE_SERVER=unix:/nonexistent cargo test -p nsh-camera --test linux_capture -- \
+            --ignored --exact without_a_microphone_a_recording_with_sound_is_not_available
+      - name: Record again with openh264 in place of x264
+        env:
+          GST_DEBUG: "2,appsrc:1"
+        run: |
+          sudo apt-get remove -y gstreamer1.0-plugins-ugly
+          ! gst-inspect-1.0 --exists x264enc
+          gst-inspect-1.0 --exists openh264enc
+          export NSH_CAMERA_OUT="$RUNNER_TEMP/openh264"
+          mkdir -p "$NSH_CAMERA_OUT"
+          cargo test -p nsh-camera --test linux_capture -- --ignored --exact loopback_cameras_give_photos_frames_and_recordings
+          for clip in "$NSH_CAMERA_OUT"/*.mp4; do
+            ffprobe -v error -show_entries stream=codec_name -of csv=p=0 "$clip" | grep -qx h264
+            ffmpeg -v error -i "$clip" -f null -
+          done
+      - name: Refuse to record without an H.264 encoder
+        run: |
+          sudo rm "$(gst-inspect-1.0 openh264enc | awk '$1 == "Filename" { print $2 }')"
+          ! gst-inspect-1.0 --exists openh264enc
+          NSH_CAMERA_OUT="$RUNNER_TEMP/captured" cargo test -p nsh-camera --test linux_capture -- \
+            --ignored --exact without_an_h264_encoder_a_recording_is_format_unsupported
 
   package:
     runs-on: ubuntu-latest

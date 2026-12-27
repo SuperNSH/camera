@@ -292,6 +292,45 @@ fn a_vivid_camera_switches_modes_reports_busy_and_unplug() {
 }
 
 #[test]
+#[ignore = "needs the CI job to take the sound server away"]
+fn without_a_microphone_a_recording_with_sound_is_not_available() {
+    let device = Camera::new()
+        .open(&node("NSH_CAMERA_RAW"))
+        .expect("the camera opens");
+    let with_sound = RecordingOptions {
+        audio: true,
+        ..RecordingOptions::default()
+    };
+    assert_eq!(
+        code(device.start_recording(&with_sound)),
+        ErrorKind::NotAvailable
+    );
+    record(
+        &device,
+        &RecordingOptions::default(),
+        "no-microphone.mp4",
+        &size(640, 480),
+    );
+}
+
+#[test]
+#[ignore = "needs the CI job to remove the H.264 encoders"]
+fn without_an_h264_encoder_a_recording_is_format_unsupported() {
+    let device = Camera::new()
+        .open(&node("NSH_CAMERA_RAW"))
+        .expect("the camera opens");
+    let photo = device
+        .capture_photo(&PhotoOptions::default())
+        .expect("a photo still works");
+    check_photo(&photo, &size(640, 480));
+    assert_eq!(
+        code(device.start_recording(&RecordingOptions::default())),
+        ErrorKind::FormatUnsupported
+    );
+    assert_eq!(leftovers(), Vec::<PathBuf>::new());
+}
+
+#[test]
 #[ignore = "needs camera nodes this user may not open, as the CI job sets up"]
 fn a_camera_this_user_may_not_open_is_denied() {
     let camera = Camera::new();
