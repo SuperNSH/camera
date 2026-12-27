@@ -148,7 +148,7 @@ jobs:
           pr-comment: false
       - name: Take photos, preview frames and recordings
         env:
-          GST_DEBUG: "2"
+          GST_DEBUG: "2,appsrc:1,qtmux:6"
         run: |
           export NSH_CAMERA_OUT="$RUNNER_TEMP/captured"
           mkdir -p "$NSH_CAMERA_OUT"
