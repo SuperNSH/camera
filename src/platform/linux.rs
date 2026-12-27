@@ -685,7 +685,7 @@ mod tests {
         let camera = camera_over(&link);
         let device = camera.open(&webcam_id()).expect("device opens");
         let err = device
-            .start_recording(&recording_options(false, Some(Orientation::LandscapeLeft)))
+            .start_recording(&recording_options(false, Some(Orientation::PortraitUp)))
             .err()
             .expect("orientation refused");
         assert_eq!(err.kind(), ErrorKind::OrientationUnsupported);

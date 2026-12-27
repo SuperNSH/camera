@@ -69,7 +69,7 @@ fn check_photo(photo: &Photo, resolution: &Resolution) {
     assert_eq!(photo.mime, "image/jpeg");
     assert_eq!(&photo.resolution, resolution);
     assert_eq!(&jpeg_size(&photo.data), resolution);
-    assert_eq!(photo.orientation, Orientation::PortraitUp);
+    assert_eq!(photo.orientation, Orientation::LandscapeLeft);
 }
 
 fn frame_of(preview: &PreviewStream) -> Frame {
@@ -94,7 +94,7 @@ fn two_different_frames(preview: &PreviewStream) -> Frame {
 
 fn record(device: &CameraDevice, options: &RecordingOptions, name: &str, resolution: &Resolution) {
     let session = device.start_recording(options).expect("recording starts");
-    assert_eq!(session.orientation(), Orientation::PortraitUp);
+    assert_eq!(session.orientation(), Orientation::LandscapeLeft);
     sleep(Duration::from_secs(3));
     let recording = session.stop().expect("recording stops");
     assert_eq!(recording.mime, "video/mp4");
@@ -156,7 +156,7 @@ fn loopback_cameras_give_photos_frames_and_recordings() {
         );
         assert_eq!(
             code(device.start_recording(&RecordingOptions {
-                orientation: Some(Orientation::LandscapeLeft),
+                orientation: Some(Orientation::PortraitUp),
                 ..RecordingOptions::default()
             })),
             ErrorKind::OrientationUnsupported
@@ -179,6 +179,7 @@ fn loopback_cameras_give_photos_frames_and_recordings() {
             &device,
             &RecordingOptions {
                 audio: true,
+                orientation: Some(Orientation::LandscapeLeft),
                 fps: Some(30),
                 resolution: Some(full.clone()),
                 ..RecordingOptions::default()

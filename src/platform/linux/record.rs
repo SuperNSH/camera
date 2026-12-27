@@ -223,7 +223,7 @@ pub(super) fn check(options: &RecordingOptions) -> Result<(), LinkFailure> {
     }
     if options
         .orientation
-        .is_some_and(|orientation| orientation != Orientation::PortraitUp)
+        .is_some_and(|orientation| orientation != Orientation::LandscapeLeft)
     {
         return Err(LinkFailure::Orientation);
     }
@@ -444,17 +444,23 @@ mod tests {
     }
 
     #[test]
-    fn only_mp4_recordings_in_the_natural_orientation_are_accepted() {
+    fn only_mp4_recordings_in_landscape_left_are_accepted() {
+        gst::init().expect("gstreamer");
         let webm = RecordingOptions {
             mime: Some("video/webm"),
             ..options()
         };
         assert_eq!(check(&webm), Err(LinkFailure::Format));
         let turned = RecordingOptions {
-            orientation: Some(Orientation::LandscapeLeft),
+            orientation: Some(Orientation::PortraitUp),
             ..options()
         };
         assert_eq!(check(&turned), Err(LinkFailure::Orientation));
+        let natural = RecordingOptions {
+            orientation: Some(Orientation::LandscapeLeft),
+            ..options()
+        };
+        assert_ne!(check(&natural), Err(LinkFailure::Orientation));
     }
 
     #[test]

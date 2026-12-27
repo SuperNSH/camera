@@ -525,7 +525,7 @@ fn jpeg(sample: &gst::Sample) -> Result<Photo, LinkFailure> {
         data,
         mime: "image/jpeg",
         resolution: size,
-        orientation: Orientation::PortraitUp,
+        orientation: Orientation::LandscapeLeft,
     })
 }
 
@@ -633,7 +633,7 @@ impl LinuxLink for GstLink {
         Ok(Frame {
             data,
             resolution,
-            orientation: Orientation::PortraitUp,
+            orientation: Orientation::LandscapeLeft,
         })
     }
 
@@ -674,7 +674,7 @@ impl LinuxLink for GstLink {
     }
 
     fn recording_orientation(&self, _recorder: &Recorder) -> Orientation {
-        Orientation::PortraitUp
+        Orientation::LandscapeLeft
     }
 
     fn stop_recording(&self, recorder: &Recorder) -> Result<Recording, LinkFailure> {
