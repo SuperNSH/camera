@@ -60,7 +60,7 @@ pub struct Mode {
 impl Mode {
     pub fn fps(&self) -> u32 {
         let (num, den) = self.rate;
-        if den == 0 { 0 } else { (num + den / 2) / den }
+        (num + den / 2).checked_div(den).unwrap_or(0)
     }
 
     pub fn resolution(&self) -> Resolution {
@@ -120,7 +120,7 @@ pub fn top_down(buffer: &[u8], width: u32, height: u32, stride: i32) -> Option<V
 }
 
 pub fn bgrx_to_rgba(mut pixels: Vec<u8>) -> Vec<u8> {
-    for pixel in pixels.chunks_exact_mut(4) {
+    for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
         pixel[3] = 255;
     }
@@ -129,7 +129,7 @@ pub fn bgrx_to_rgba(mut pixels: Vec<u8>) -> Vec<u8> {
 
 pub fn bgrx_to_bgr(pixels: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(pixels.len() / 4 * 3);
-    for pixel in pixels.chunks_exact(4) {
+    for pixel in pixels.as_chunks::<4>().0 {
         out.extend_from_slice(&pixel[..3]);
     }
     out

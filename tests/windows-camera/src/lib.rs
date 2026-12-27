@@ -199,7 +199,7 @@ impl IMFMediaStream_Impl for Stream_Impl {
             buffer.Lock(&mut data, None, None)?;
             let pixels = std::slice::from_raw_parts_mut(data, length as usize);
             let half = pixels.len() / 2;
-            for (index, pixel) in pixels.chunks_exact_mut(4).enumerate() {
+            for (index, pixel) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let red = index * 4 < half;
                 pixel.copy_from_slice(if red {
                     &[0, 0, 255, 255]
