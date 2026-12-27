@@ -121,16 +121,17 @@ jobs:
       - name: Feed them a moving test pattern
         run: |
           feed() {
-            nohup gst-launch-1.0 -q videotestsrc is-live=true pattern=ball ! video/x-raw,format=YUY2,width=640,height=480,framerate=30/1 ! $1 v4l2sink device="$2" > "$RUNNER_TEMP/feed-$3.log" 2>&1 &
+            nohup ffmpeg -nostdin -loglevel warning -re -f lavfi -i testsrc2=size=640x480:rate=30 "${@:3}" -f v4l2 "$2" > "$RUNNER_TEMP/feed-$1.log" 2>&1 &
           }
-          feed "" "$NSH_CAMERA_RAW" raw
-          feed "jpegenc !" "$NSH_CAMERA_MJPG" mjpg
+          feed raw "$NSH_CAMERA_RAW" -pix_fmt yuyv422
+          feed mjpg "$NSH_CAMERA_MJPG" -pix_fmt yuvj420p -c:v mjpeg
           sleep 3
-          cat "$RUNNER_TEMP"/feed-*.log
-          v4l2-ctl --list-devices
+          head "$RUNNER_TEMP"/feed-*.log
           for node in "$NSH_CAMERA_RAW" "$NSH_CAMERA_MJPG" "$NSH_CAMERA_VIVID"; do
-            v4l2-ctl -d "$node" --list-formats-ext | head -40
+            echo "== $node"
+            v4l2-ctl -d "$node" --list-formats-ext | head -60
           done
+          pgrep -c ffmpeg | grep -qx 2
       - name: Start a microphone
         run: |
           pulseaudio --start --exit-idle-time=-1
