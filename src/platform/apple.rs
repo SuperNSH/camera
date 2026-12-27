@@ -495,6 +495,11 @@ impl<L: AvFoundationLink> RecordingBackend for AppleRecording<L> {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub(crate) fn default_backend() -> Arc<dyn Backend> {
+    Arc::new(AppleBackend::new())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -500,6 +500,11 @@ impl<L: NokhwaLink> RecordingBackend for WindowsRecording<L> {
     }
 }
 
+#[cfg(target_os = "windows")]
+pub(crate) fn default_backend() -> Arc<dyn Backend> {
+    Arc::new(WindowsBackend::new())
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;

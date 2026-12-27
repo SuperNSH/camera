@@ -10,6 +10,21 @@ readme = "README.md"
 keywords = ["nshm", "nsh", "camera", "photo", "video"]
 include = ["/Cargo.toml", "/LICENSE", "/README.md", "/nsh.json", "/src/**", "/tsx/**"]
 
+[package.metadata.nsh.ios.infoPlist]
+NSCameraUsageDescription = "Take photos and record video with the camera."
+NSMicrophoneUsageDescription = "Record audio with the microphone."
+
+[package.metadata.nsh.macos.infoPlist]
+NSCameraUsageDescription = "Take photos and record video with the camera."
+NSMicrophoneUsageDescription = "Record audio with the microphone."
+
+[package.metadata.nsh.macos.entitlements]
+"com.apple.security.device.camera" = true
+"com.apple.security.device.audio-input" = true
+
+[package.metadata.nsh.android]
+permissions = ["android.permission.CAMERA", "android.permission.RECORD_AUDIO"]
+
 [workspace]
 exclude = ["examples"]
 resolver = "3"
@@ -20,3 +35,7 @@ path = "src/lib.rs"
 
 [dependencies]
 nsh-core = "0.11.1"
+tokio = { version = "1.54.1", default-features = false, features = ["sync"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.1", default-features = false, features = ["rt"] }

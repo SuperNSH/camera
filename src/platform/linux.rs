@@ -493,6 +493,11 @@ impl<L: NokhwaLink> RecordingBackend for LinuxRecording<L> {
     }
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn default_backend() -> Arc<dyn Backend> {
+    Arc::new(LinuxBackend::new())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

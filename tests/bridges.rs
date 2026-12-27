@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use nsh_camera::{AndroidBackend, AppleBackend, Camera, CameraId, LinuxBackend, WindowsBackend};
+use nsh_camera::{
+    AndroidBackend, AppleBackend, Camera, CameraId, LinuxBackend, UnsupportedBackend,
+    WindowsBackend,
+};
 
 fn assert_unwired_reports_not_available(camera: &Camera) {
     let error = camera
@@ -50,8 +53,8 @@ fn linux_bridge_reports_not_available() {
 }
 
 #[test]
-fn unsupported_default_backend_reports_not_available() {
-    let camera = Camera::new();
+fn unsupported_backend_reports_not_available() {
+    let camera = Camera::with_backend(Arc::new(UnsupportedBackend));
 
     let error = camera
         .permission()

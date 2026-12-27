@@ -22,6 +22,15 @@ impl DeviceShared {
     }
 }
 
+impl Drop for DeviceShared {
+    fn drop(&mut self) {
+        let closed = self.rules().closed;
+        if !closed {
+            let _ = self.backend.close();
+        }
+    }
+}
+
 pub struct CameraDevice {
     shared: Arc<DeviceShared>,
 }
@@ -125,6 +134,12 @@ impl PreviewStream {
     }
 }
 
+impl Drop for PreviewStream {
+    fn drop(&mut self) {
+        let _ = self.close();
+    }
+}
+
 pub struct RecordingSession {
     backend: Box<dyn RecordingBackend>,
     resolved: Arc<Mutex<bool>>,
@@ -156,5 +171,11 @@ impl RecordingSession {
         }
         self.device.rules().recording_active = false;
         Ok(())
+    }
+}
+
+impl Drop for RecordingSession {
+    fn drop(&mut self) {
+        let _ = self.cancel();
     }
 }

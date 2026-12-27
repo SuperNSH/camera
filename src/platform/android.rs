@@ -492,6 +492,11 @@ impl<L: CameraXLink> RecordingBackend for AndroidRecording<L> {
     }
 }
 
+#[cfg(target_os = "android")]
+pub(crate) fn default_backend() -> Arc<dyn Backend> {
+    Arc::new(AndroidBackend::new())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
