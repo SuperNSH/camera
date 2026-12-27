@@ -8,7 +8,16 @@ repository = "https://github.com/SuperNSH/camera"
 authors = ["hmziqrs"]
 readme = "README.md"
 keywords = ["nshm", "nsh", "camera", "photo", "video"]
-include = ["/Cargo.toml", "/LICENSE", "/README.md", "/nsh.json", "/src/**", "/tsx/**"]
+include = [
+    "/Cargo.toml",
+    "/LICENSE",
+    "/README.md",
+    "/nsh.json",
+    "/build.rs",
+    "/android/src/**",
+    "/src/**",
+    "/tsx/**",
+]
 
 [package.metadata.nsh.ios.infoPlist]
 NSCameraUsageDescription = "Take photos and record video with the camera."
@@ -116,6 +125,11 @@ objc2-core-media = { version = "0.3.2", default-features = false, features = [
     "CMBlockBuffer",
     "objc2-core-audio-types",
 ] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22.4"
+ndk-context = "0.1.1"
+nsh-platform-android = { version = "0.11.1", default-features = false }
 
 [dev-dependencies]
 tokio = { version = "1.54.1", default-features = false, features = ["rt"] }
