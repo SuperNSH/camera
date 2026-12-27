@@ -10,7 +10,7 @@ Consequence: two test suites, one per side, and CI gates both. Every rule in `do
 
 ## The crate depends on nsh-core and each platform's own bindings
 
-`nsh-core = "0.11.1"` for the TSX binding below. Platform crates are target dependencies, so a build only compiles its own. Apple uses the `objc2` family.
+`nsh-core = "0.11.1"` for the TSX binding below. Platform crates are target dependencies, so a build only compiles its own. Apple uses the `objc2` family. Android uses `jni`, `ndk-context` and `nsh-platform-android`.
 
 `src/platform/` holds one link-layer seam per platform, so the scripted tests run on every host. `new()` on a platform backend is unwired and answers `ERR_CAMERA_NOT_AVAILABLE`; `default_backend()` picks the wired one for the target.
 
@@ -62,13 +62,29 @@ Flutter's guard is the model: `startRecording` called twice throws `A video reco
 
 The running session resolves at the first of `stop()` or `cancel()`. A later `stop()`, a later `cancel()`, and a `cancel()` after a failed `stop()` all resolve `ERR_CAMERA_ALREADY_RESOLVED`. One session, one resolution.
 
+## Android uses Camera2 and MediaRecorder, not CameraX
+
+An NSH app must get the camera from `nsh add` alone. NSH's `[package.metadata.nsh.android]` takes permissions and local jar, aar and dex files, and resolves no Maven dependency. CameraX is a tree of Maven artifacts, so shipping it would mean vendoring all of them. Camera2, `ImageReader` and `MediaRecorder` are in the system, and `MediaRecorder` writes H.264 and AAC into MP4 by itself. The NDK camera has no MP4 recorder.
+
+The Java lives in `android/src`. `build.rs` compiles it with `javac` and `d8` for Android targets only, the library embeds the dex and loads it with `InMemoryDexClassLoader` (API 26, NSH's minimum). No binary is committed and no app file changes. The cost: building for Android needs the SDK and a JDK, which NSH needs anyway.
+
+The Java answers each call with a status byte and a payload. There are no native callbacks, and decoding the reply is plain Rust with tests on every host.
+
+## Android permissions, orientation and the background
+
+Permissions go through `nsh-platform-android`, which owns the activity and the prompt. Android reports "never asked" and "refused once" alike, so the crate remembers a refusal to tell them apart.
+
+The orientation of a photo, a frame and `orientation()` is the display's rotation, so an app locked to portrait reports portrait. `MediaRecorder` fixes the orientation of a file when it starts.
+
+When the last activity stops, the crate releases the camera and deletes a running recording. The next call in the foreground opens the camera again. Closing a device during a recording discards the recording, and its `stop()` returns `ERR_CAMERA_INTERRUPTED`.
+
 ## Web stays out of scope
 
 `docs/brief.md` names no web camera option. `camera_web` exists in the Flutter reference, but the brief's recommended path — nokhwa on desktop, CameraX and AVFoundation behind one native trait per platform — has no web, so there is no web backend and no web surface here. `camera_web` is enumerated in `docs/parity.md` only to say Not covered.
 
 ## Versions
 
-Each platform's crates are checked on the registry before they are pinned, as `docs/brief.md` requires. Apple: `objc2` 0.6 with the 0.3 framework crates.
+Each platform's crates are checked on the registry before they are pinned, as `docs/brief.md` requires. Apple: `objc2` 0.6 with the 0.3 framework crates. Android: `jni` 0.22.4, `ndk-context` 0.1.1 and `nsh-platform-android` 0.11.1.
 
 The NSH relationship is settled, per `.refs/nsh`: TSX apps import `"nsh"` (`mount`, `signal`, `Text`, `View`) and `"nsh/test"` (`test`, `expect`), and this package follows biometrics' consumption pattern. CI installs NSH with the same installer biometrics uses, at 0.10.1 (0.10.0 earlier on 2026-12-18; 0.9.0 since 2026-12-09; 0.8.1 since the unified layout migration on 2026-12-08; 0.8.0 before).
 

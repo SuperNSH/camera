@@ -10,7 +10,7 @@ What it does:
 - Reports permissions and failures with stable codes such as `ERR_CAMERA_PERMISSION_DENIED` or `ERR_CAMERA_ALREADY_RESOLVED`.
 - Exposes `#[native_module("nsh-camera/native")]` with `rustBackend()`, and a `memoryBackend()` for tests and demos.
 
-macOS and iOS capture through AVFoundation. The other native platforms are not wired yet and answer `ERR_CAMERA_NOT_AVAILABLE`. The web has no backend. `docs/parity.md` lists every reference API and its status; `docs/decisions.md` records why each choice was made.
+macOS and iOS capture through AVFoundation, and Android through Camera2 and MediaRecorder. Windows and Linux are not wired yet and answer `ERR_CAMERA_NOT_AVAILABLE`. The web has no backend. `docs/parity.md` lists every reference API and its status; `docs/decisions.md` records why each choice was made.
 
 ## Install
 
@@ -100,7 +100,7 @@ Use `rustBackend()` from `nsh-camera/rust` to reach the platform camera through 
 | Platform | Backend | Status |
 |---|---|---|
 | macOS and iOS | AVFoundation | Builds and passes tests in CI. Not yet tried on a real device |
-| Android | CameraX seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
+| Android 8.0 and later | Camera2 and MediaRecorder | Builds and passes tests in CI, on API 30 and 34 emulators. Not yet tried on a real device. |
 | Windows | nokhwa seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
 | Linux | nokhwa seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
 | Web | none | Out of scope |
@@ -108,6 +108,18 @@ Use `rustBackend()` from `nsh-camera/rust` to reach the platform camera through 
 A platform without a backend answers `ERR_CAMERA_NOT_AVAILABLE`.
 
 On macOS and iOS the crate adds the usage descriptions and the macOS entitlements to your app. Photos are JPEG, or HEIF where the camera offers it, and recordings are H.264 MP4. iOS output follows the way the device is held. A Mac camera does not turn: it reports `landscape-left` and accepts no other locked orientation. The iOS simulator has no camera.
+
+### Android
+
+The crate declares `CAMERA` and `RECORD_AUDIO` and needs no Gradle edits. Its Java is compiled by the crate's build script, which needs the Android SDK and the JDK that NSH already requires.
+
+- Permission: `request_permission()` on a worker thread waits for the answer. On the main thread it shows the prompt and returns `NotDetermined`; ask `permission()` again later. A first refusal is `ERR_CAMERA_PERMISSION_DENIED`; once Android stops showing the prompt it is `ERR_CAMERA_PERMISSION_PERMANENTLY_DENIED`. A camera disabled by device policy is `ERR_CAMERA_PERMISSION_RESTRICTED`.
+- One camera is open at a time. A second open is `ERR_CAMERA_DEVICE_BUSY`.
+- Photos are JPEG, at the largest size unless you ask for one the camera lists. HEIF needs Android 10 and a camera that offers it.
+- Preview frames are at most 640x480 pixels in area, upright for the current display rotation.
+- Recordings are MP4 with H.264, and AAC when `audio` is true. The default size is the largest 16:9 up to 1280x720. An `fps` must be the top of one of the camera's frame rate ranges. The first recording with audio asks for the microphone; on the main thread that call fails with `ERR_CAMERA_MIC_PERMISSION_DENIED` and only shows the prompt.
+- `Photo` and `Frame` report the display orientation. A recording keeps the orientation it started with, or the one you locked.
+- In the background the camera is released and a running recording is discarded: `stop()` returns `ERR_CAMERA_INTERRUPTED`, and so do other calls until the app returns. The device and preview keep working after it does.
 
 ## Layout
 
@@ -117,6 +129,8 @@ On macOS and iOS the crate adds the usage descriptions and the macOS entitlement
 - `examples/demo/`: NSH demo app packaged for all nine targets.
 - `examples/tsx-app/`: TSX example and `nsh test` suite.
 - `examples/rust-app/`: Rust example and `nsh_testing::Headless` test.
+- `android/` and `build.rs`: the Android camera code in Java and how it is compiled.
+- `examples/android-camera/`: the app CI runs on the Android emulator, with `scripts/check-android-camera.sh`.
 - `docs/`: `brief.md`, `goals.md`, `decisions.md`, `parity.md`.
 
 ## What CI does, and what it does not
@@ -127,11 +141,12 @@ CI runs on every push to `master` and on pull requests:
 - **Rust** on Linux, macOS and Windows: Clippy with `-D warnings` over all targets and the test suite for `nsh-camera` and `examples/rust-app`. The macOS job also runs Clippy for iOS and the iOS simulator.
 - **Package**: `scripts/publish-crates.sh verify` and `scripts/check-nsh-add.sh`, which installs the packaged `.crate` into a fresh TSX app with `nsh add --path` and checks the exports.
 - **Cross-check** for Android and wasm: Clippy for each target, which compiles each platform's seam.
+- **Android emulator**, on API 30 and 34: `examples/android-camera` is packaged and run with the emulator's camera. It refuses and grants permissions, lists the cameras, takes photos, reads preview frames, records with and without audio, turns the display and sends the app to the background. `ffmpeg` decodes the photos and clips.
 - **TypeScript**: `nsh check`, `nsh build` with no warnings, and `nsh test` in `examples/tsx-app`, plus `nsh check` in `examples/demo`.
 - **Demo**, on `master` only (or manual dispatch with `demo: true`): NSH 0.11.1 packages `examples/demo` for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The Apple builds are added once GitHub has a free Mac; until then the release keeps the previous ones.
 - **Pages**, on `master` only: the demo's web build is deployed to GitHub Pages at https://supernsh.github.io/camera/.
 
-No camera has been opened in CI: the runners have none. Real capture, permission prompts, rotation and interruptions have not been tried on a device. `docs/parity.md` tracks the evidence.
+The runners have no camera, so the only camera CI opens is the Android emulator's. Nothing has been tried on a real device. `docs/parity.md` tracks the evidence.
 
 ## Development
 
