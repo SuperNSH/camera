@@ -20,7 +20,7 @@ use windows::{
 use super::{
     LinkFailure, LinkPermission, WindowsLink,
     device::{self, Command, Message, Reply},
-    logic::{Consent, TIMED_OUT, consent_permission, failure_from_hresult},
+    logic::{Consent, TIMED_OUT, UPRIGHT, consent_permission, failure_from_hresult},
     media::{self, Runtime},
 };
 use crate::options::{
@@ -167,7 +167,7 @@ impl WindowsLink for MediaLink {
     }
 
     fn recording_orientation(&self) -> Orientation {
-        Orientation::PortraitUp
+        UPRIGHT
     }
 
     fn stop_recording(&self) -> Result<Recording, LinkFailure> {

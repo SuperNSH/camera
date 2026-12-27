@@ -77,7 +77,7 @@ impl Drop for Virtual {
 }
 
 fn camera() -> Camera {
-    Camera::with_backend(Arc::new(WindowsBackend::new()))
+    Camera::with_backend(Arc::new(WindowsBackend::system()))
 }
 
 fn find(camera: &Camera) -> Option<CameraId> {
@@ -276,6 +276,7 @@ fn lists_previews_and_takes_photos() {
     );
     assert_eq!(frame.data.len(), 1280 * 720 * 4);
     assert_eq!(frame.data[3], 255);
+    assert_eq!(frame.orientation, nsh_camera::Orientation::LandscapeLeft);
     is_red_over_blue(&frame.data, 1280, 720, [0, 1, 2]);
 
     let photo = device
@@ -305,11 +306,25 @@ fn lists_previews_and_takes_photos() {
         },
         PhotoOptions {
             resolution: None,
-            mime: Some("image/heif"),
+            mime: Some("image/png"),
         },
     ] {
         let error = device.capture_photo(&options).expect_err("unsupported");
         assert_eq!(error.code(), "ERR_CAMERA_FORMAT_UNSUPPORTED");
+    }
+
+    match device.capture_photo(&PhotoOptions {
+        resolution: None,
+        mime: Some("image/heif"),
+    }) {
+        Ok(photo) => {
+            println!("HEIF codec present: {} bytes", photo.data.len());
+            assert_eq!(&photo.data[4..8], b"ftyp");
+        }
+        Err(error) => {
+            println!("no HEIF codec on this machine: {error}");
+            assert_eq!(error.code(), "ERR_CAMERA_FORMAT_UNSUPPORTED");
+        }
     }
 
     preview.close().expect("close preview");
@@ -358,7 +373,10 @@ fn records_mp4() {
     assert!((10..=34).contains(&movie.frames), "{} frames", movie.frames);
 
     let at_once = device
-        .start_recording(&RecordingOptions::default())
+        .start_recording(&RecordingOptions {
+            orientation: Some(nsh_camera::Orientation::LandscapeLeft),
+            ..RecordingOptions::default()
+        })
         .expect("record");
     assert!(!at_once.stop().expect("stop at once").data.is_empty());
 
@@ -391,7 +409,7 @@ fn records_mp4() {
         ),
         (
             RecordingOptions {
-                orientation: Some(nsh_camera::Orientation::LandscapeLeft),
+                orientation: Some(nsh_camera::Orientation::PortraitUp),
                 ..RecordingOptions::default()
             },
             "ERR_CAMERA_ORIENTATION_UNSUPPORTED",

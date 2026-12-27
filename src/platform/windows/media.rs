@@ -5,8 +5,9 @@ use windows::{
     Win32::{
         Foundation::HGLOBAL,
         Graphics::Imaging::{
-            CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR,
-            IWICBitmapFrameEncode, IWICImagingFactory, WICBitmapEncoderNoCache,
+            CLSID_WICImagingFactory, GUID_ContainerFormatHeif, GUID_ContainerFormatJpeg,
+            GUID_WICPixelFormat24bppBGR, IWICBitmapFrameEncode, IWICImagingFactory,
+            WICBitmapEncoderNoCache,
         },
         Media::MediaFoundation::{
             IMFActivate, IMFAttributes, IMFMediaType, MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME,
@@ -171,13 +172,21 @@ pub fn camera_list() -> Result<Vec<CameraInfo>> {
         .collect())
 }
 
-pub fn jpeg(bgr: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
+pub const JPEG: &str = "image/jpeg";
+pub const HEIF: &str = "image/heif";
+
+pub fn still(mime: &str, bgr: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
+    let container = if mime == HEIF {
+        GUID_ContainerFormatHeif
+    } else {
+        GUID_ContainerFormatJpeg
+    };
     // SAFETY: WIC calls with valid out pointers; the pixel slice covers height rows of width * 3.
     unsafe {
         let factory: IWICImagingFactory =
             CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
         let stream = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
-        let encoder = factory.CreateEncoder(&GUID_ContainerFormatJpeg, ptr::null())?;
+        let encoder = factory.CreateEncoder(&container, ptr::null())?;
         encoder.Initialize(&stream, WICBitmapEncoderNoCache)?;
         let mut frame: Option<IWICBitmapFrameEncode> = None;
         let mut options: Option<IPropertyBag2> = None;
@@ -185,12 +194,14 @@ pub fn jpeg(bgr: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
         let frame = frame.ok_or_else(windows::core::Error::empty)?;
         frame.Initialize(options.as_ref())?;
         frame.SetSize(width, height)?;
-        let mut format = GUID_WICPixelFormat24bppBGR;
-        frame.SetPixelFormat(&mut format)?;
-        if format != GUID_WICPixelFormat24bppBGR {
-            return Err(windows::core::Error::empty());
-        }
-        frame.WritePixels(height, width * 3, bgr)?;
+        let picture = factory.CreateBitmapFromMemory(
+            width,
+            height,
+            &GUID_WICPixelFormat24bppBGR,
+            width * 3,
+            bgr,
+        )?;
+        frame.WriteSource(&picture, ptr::null())?;
         frame.Commit()?;
         encoder.Commit()?;
 
@@ -221,7 +232,7 @@ mod tests {
     #[test]
     fn a_photo_is_a_jpeg_with_the_right_size_and_colours() {
         let _runtime = Runtime::start().expect("Media Foundation");
-        let data = jpeg(&[0, 0, 255].repeat(64 * 32), 64, 32).expect("encode");
+        let data = still(JPEG, &[0, 0, 255].repeat(64 * 32), 64, 32).expect("encode");
         assert_eq!(&data[..2], &[0xFF, 0xD8]);
         // SAFETY: decoding the bytes above into a buffer of 64 by 32 BGR pixels.
         unsafe {

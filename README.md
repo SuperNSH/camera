@@ -10,7 +10,7 @@ What it does:
 - Reports permissions and failures with stable codes such as `ERR_CAMERA_PERMISSION_DENIED` or `ERR_CAMERA_ALREADY_RESOLVED`.
 - Exposes `#[native_module("nsh-camera/native")]` with `rustBackend()`, and a `memoryBackend()` for tests and demos.
 
-macOS and iOS capture through AVFoundation. The other native platforms are not wired yet and answer `ERR_CAMERA_NOT_AVAILABLE`. The web has no backend. `docs/parity.md` lists every reference API and its status; `docs/decisions.md` records why each choice was made.
+macOS and iOS capture through AVFoundation, and Windows through Media Foundation. The other native platforms are not wired yet and answer `ERR_CAMERA_NOT_AVAILABLE`. The web has no backend. `docs/parity.md` lists every reference API and its status; `docs/decisions.md` records why each choice was made.
 
 ## Install
 
@@ -101,7 +101,7 @@ Use `rustBackend()` from `nsh-camera/rust` to reach the platform camera through 
 |---|---|---|
 | macOS and iOS | AVFoundation | Builds and passes tests in CI. Not yet tried on a real device |
 | Android | CameraX seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
-| Windows | nokhwa seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
+| Windows | Media Foundation | Builds and passes tests in CI. Not yet tried on a real device |
 | Linux | nokhwa seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
 | Web | none | Out of scope |
 
@@ -115,6 +115,16 @@ Every platform compiles the API and the error contract. A platform without a bac
 - Photos are JPEG, or HEIF where the camera offers it. Recordings are H.264 MP4, with AAC when audio is on.
 - On iOS, photos, frames and recordings follow the way the device is held. A recording keeps the orientation it started with, and `orientation()` reports the current one. A Mac camera does not turn: it reports `landscape-left`, and any other locked orientation fails with `ERR_CAMERA_ORIENTATION_UNSUPPORTED`.
 - The iOS simulator has no camera.
+
+### Windows
+
+- Windows has no permission prompt for desktop apps, so `requestPermission()` answers at once. With "Camera access" or "Let desktop apps access your camera" off in Settings, `permission()` reports `Denied` and `requestPermission()` fails with `ERR_CAMERA_PERMISSION_PERMANENTLY_DENIED`. When an administrator turns the camera off for the machine, it fails with `ERR_CAMERA_PERMISSION_RESTRICTED`.
+- An MSIX package also has its own switch. `permission()` does not read it. When Windows refuses the camera for that reason, `open()` fails with `ERR_CAMERA_PERMISSION_DENIED`.
+- Without a size or frame rate, the camera runs at up to 1920×1080.
+- Photos are JPEG. HEIF works only with the [HEIF and HEVC codecs](https://learn.microsoft.com/en-us/windows/win32/wic/heif-codec) from the Microsoft Store, and fails with `ERR_CAMERA_FORMAT_UNSUPPORTED` without them.
+- Recordings are H.264 MP4, with AAC from the default microphone when audio is on.
+- A camera reports `landscape-left`, and no other orientation can be locked. Turning a tablet is not followed.
+- Windows N editions need the [Media Feature Pack](https://support.microsoft.com/en-us/topic/media-feature-pack-list-for-windows-n-editions-c1c6fffa-d052-8338-7a79-a4bb980a700a). Without it an app that uses this crate may not start.
 
 ## Layout
 
@@ -132,13 +142,14 @@ CI runs on every push to `master` and on pull requests:
 
 - **Format**: `cargo fmt --all -- --check` for the root crate and `examples/rust-app`.
 - **Rust** on Linux, macOS and Windows: Clippy with `-D warnings` over all targets and the test suite for `nsh-camera` and `examples/rust-app`. The macOS job also runs Clippy for iOS and the iOS simulator.
+- **Windows virtual camera** on Windows 11 arm64: `tests/windows-camera` registers a virtual camera and runs listing, photos, preview, recording, the privacy switch and unplugging through the real backend. The `windows-latest` runner is Windows Server, which refuses to start a virtual camera.
 - **Package**: `scripts/publish-crates.sh verify` and `scripts/check-nsh-add.sh`, which installs the packaged `.crate` into a fresh TSX app with `nsh add --path` and checks the exports.
 - **Cross-check** for Android and wasm: Clippy for each target, which compiles each platform's seam.
 - **TypeScript**: `nsh check`, `nsh build` with no warnings, and `nsh test` in `examples/tsx-app`, plus `nsh check` in `examples/demo`.
 - **Demo**, on `master` only (or manual dispatch with `demo: true`): NSH 0.11.1 packages `examples/demo` for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The Apple builds are added once GitHub has a free Mac; until then the release keeps the previous ones.
 - **Pages**, on `master` only: the demo's web build is deployed to GitHub Pages at https://supernsh.github.io/camera/.
 
-No camera has been opened in CI: the runners have none. On macOS, CI lists cameras, reads the permission and writes an MP4 from made-up frames and sound. Real capture, permission prompts, rotation and interruptions have not been tried on a device. `docs/parity.md` tracks the evidence.
+No real camera has been opened in CI: the runners have none. On Windows, CI drives a virtual camera and encodes made-up frames and sound. Recording from a microphone on Windows has not run, because the runner has none. On macOS, CI lists cameras, reads the permission and writes an MP4 from made-up frames and sound. Real capture, permission prompts, rotation and interruptions have not been tried on a device. `docs/parity.md` tracks the evidence.
 
 ## Development
 

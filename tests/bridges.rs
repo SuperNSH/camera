@@ -40,7 +40,6 @@ fn android_bridge_reports_not_available() {
     assert_unwired_reports_not_available(&camera);
 }
 
-#[cfg(not(windows))]
 #[test]
 fn windows_bridge_reports_not_available() {
     let camera = Camera::with_backend(Arc::new(WindowsBackend::new()));
@@ -50,7 +49,7 @@ fn windows_bridge_reports_not_available() {
 #[cfg(windows)]
 #[test]
 fn windows_bridge_answers_every_call_on_a_machine_without_that_camera() {
-    let camera = Camera::with_backend(Arc::new(WindowsBackend::new()));
+    let camera = Camera::with_backend(Arc::new(WindowsBackend::system()));
 
     camera
         .permission()

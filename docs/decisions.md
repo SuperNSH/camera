@@ -25,6 +25,17 @@ Consequence: two test suites, one per side, and CI gates both. Every rule in `do
 - A Mac camera does not turn. It reports `landscape-left`, and no other orientation can be locked.
 - Newer camera types are named by their string values, so the app still starts on the oldest supported systems.
 
+## Windows captures with Media Foundation
+
+An `IMFSourceReader` on its own thread gives the frames, WIC encodes photos, `IMFSinkWriter` writes the recording and WASAPI reads the microphone, all through the `windows` crate. nokhwa is not used: it does not record MP4 or capture sound.
+
+- A second open of a camera already open in this process is `ERR_CAMERA_DEVICE_BUSY`.
+- There is no prompt for desktop apps, so the permission is read from the privacy switches in the registry. A per-package switch is not read; `open()` reports it.
+- A camera does not turn. It reports `landscape-left`, as on a Mac, and no other orientation can be locked.
+- While recording, a photo at another resolution is `ERR_CAMERA_FORMAT_UNSUPPORTED`, because changing the format would end the movie.
+- The writer's temporary file is deleted when the recording is stopped, cancelled or dropped.
+- The test camera is a media source registered with `MFCreateVirtualCamera`. It runs on the Windows 11 arm64 runner only, because Windows Server answers "access denied" when it starts.
+
 ## The native TSX binding is wired
 
 `native.rs` exposes `#[native_module("nsh-camera/native")]` with a `NativeCamera` `#[class]`, on the plain-value rule of the qr-code crate: plain arguments, plain results, rejections that carry a `code`. The earlier note deferred it because devices, previews and recordings are handles and frames are bytes; with `nsh-core` 0.8.1 in hand the design is: the class keeps open devices, previews and recordings in a handle table, TSX holds the numbers, and bytes cross as `Vec<u8>` / `Uint8Array`. A closed handle stays in the table, so a second call is `ERR_CAMERA_ALREADY_RESOLVED` from the device and not an unknown handle. `tsx/rust.ts` is `rustBackend()` over it, `nsh.json` exports `nsh-camera/rust`, and `asCameraError` reads the `code` a native rejection carries. `examples/tsx-app/tests/rust.test.tsx` checks that codes survive the crossing. TypeScript's `RecordingSession.orientation()` is synchronous and the crate's answer is not, so `rustBackend()` returns the last orientation the crate reported and refreshes it in the background: it can lag one call behind a turn.

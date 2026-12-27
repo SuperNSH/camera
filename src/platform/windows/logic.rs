@@ -1,5 +1,8 @@
 use super::{LinkFailure, LinkPermission};
-use crate::options::Resolution;
+use crate::options::{Orientation, Resolution};
+
+// why: a desktop camera gives a wide picture and does not turn, and the macOS backend reports this value for it.
+pub const UPRIGHT: Orientation = Orientation::LandscapeLeft;
 
 pub const ACCESS_DENIED: i32 = 0x8007_0005_u32 as i32;
 pub const DEVICE_IN_USE: i32 = 0xC00D_3704_u32 as i32;

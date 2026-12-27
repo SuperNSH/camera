@@ -22,15 +22,13 @@ use super::{
     LinkFailure,
     audio::{self, Microphone},
     logic::{
-        Mode, Pacer, TICKS_PER_SECOND, TIMED_OUT, bgrx_to_bgr, bgrx_to_rgba, choose_mode,
+        Mode, Pacer, TICKS_PER_SECOND, TIMED_OUT, UPRIGHT, bgrx_to_bgr, bgrx_to_rgba, choose_mode,
         failure_from_hresult, top_down,
     },
     media::{self, Runtime, attributes, media_type, pack, unpack},
     writer::Mp4Writer,
 };
-use crate::options::{
-    Frame, Orientation, Photo, PhotoOptions, Recording, RecordingOptions, Resolution,
-};
+use crate::options::{Frame, Photo, PhotoOptions, Recording, RecordingOptions, Resolution};
 
 const VIDEO: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 const WARM_UP_FRAMES: u32 = 8;
@@ -278,6 +276,7 @@ fn pixels(sample: &IMFSample, mode: Mode, stride: i32) -> windows::core::Result<
 
 struct PhotoRequest {
     mode: Mode,
+    mime: &'static str,
     after: u64,
     deadline: Instant,
     reply: Reply<Photo>,
@@ -510,18 +509,25 @@ impl Device {
                 && self.in_mode >= WARM_UP_FRAMES
         });
         if ready && let Some(photo) = self.photos.pop_front() {
-            let answer = media::jpeg(
+            let answer = media::still(
+                photo.mime,
                 &bgrx_to_bgr(&frame),
                 self.current.width,
                 self.current.height,
             )
             .map(|data| Photo {
                 data,
-                mime: "image/jpeg",
+                mime: photo.mime,
                 resolution: self.current.resolution(),
-                orientation: Orientation::PortraitUp,
+                orientation: UPRIGHT,
             })
-            .map_err(|e| failure(&e));
+            .map_err(|e| {
+                if photo.mime == media::HEIF {
+                    LinkFailure::Format
+                } else {
+                    failure(&e)
+                }
+            });
             let _ = photo.reply.send(answer);
         }
         self.latest = Some(frame);
@@ -580,8 +586,9 @@ impl Device {
                 (Some(_), None) => self.frames.push((Instant::now() + FRAME_WAIT, reply)),
             },
             Command::Photo(options, reply) => match self.photo_mode(&options) {
-                Ok(mode) => self.photos.push_back(PhotoRequest {
+                Ok((mode, mime)) => self.photos.push_back(PhotoRequest {
                     mode,
+                    mime,
                     after: self.total,
                     deadline: Instant::now() + PHOTO_WAIT,
                     reply,
@@ -610,11 +617,13 @@ impl Device {
         }
     }
 
-    fn photo_mode(&self, options: &PhotoOptions) -> Result<Mode, LinkFailure> {
+    fn photo_mode(&self, options: &PhotoOptions) -> Result<(Mode, &'static str), LinkFailure> {
         let hardware = self.hardware.as_ref().ok_or(self.lost)?;
-        if options.mime.is_some_and(|mime| mime != "image/jpeg") {
-            return Err(LinkFailure::Format);
-        }
+        let mime = match options.mime {
+            None | Some(media::JPEG) => media::JPEG,
+            Some(media::HEIF) => media::HEIF,
+            Some(_) => return Err(LinkFailure::Format),
+        };
         let mode = match &options.resolution {
             None => self.recorder.as_ref().map_or(self.base, |r| r.mode),
             Some(wanted) => hardware
@@ -625,8 +634,8 @@ impl Device {
             Some(recorder) if recorder.mode.resolution() != mode.resolution() => {
                 Err(LinkFailure::Format)
             }
-            Some(recorder) => Ok(recorder.mode),
-            None => Ok(mode),
+            Some(recorder) => Ok((recorder.mode, mime)),
+            None => Ok((mode, mime)),
         }
     }
 
@@ -635,10 +644,7 @@ impl Device {
         if self.recorder.is_some() {
             return Err(LinkFailure::Busy);
         }
-        if options
-            .orientation
-            .is_some_and(|wanted| wanted != Orientation::PortraitUp)
-        {
+        if options.orientation.is_some_and(|wanted| wanted != UPRIGHT) {
             return Err(LinkFailure::Orientation);
         }
         if options.mime.is_some_and(|mime| mime != "video/mp4") {
@@ -732,7 +738,7 @@ fn rgba(bgrx: &[u8], mode: Mode) -> Frame {
     Frame {
         data: bgrx_to_rgba(bgrx.to_vec()),
         resolution: mode.resolution(),
-        orientation: Orientation::PortraitUp,
+        orientation: UPRIGHT,
     }
 }
 

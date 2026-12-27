@@ -25,11 +25,6 @@ use crate::{
     },
 };
 
-#[cfg(windows)]
-type DefaultLink = link::MediaLink;
-#[cfg(not(windows))]
-type DefaultLink = NullLink;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LinkPermission {
     Granted,
@@ -90,11 +85,8 @@ fn camera_error(failure: LinkFailure) -> CameraError {
     CameraError::new(kind)
 }
 
-#[cfg(any(not(windows), test))]
-#[derive(Default)]
 pub struct NullLink;
 
-#[cfg(any(not(windows), test))]
 impl WindowsLink for NullLink {
     fn permission_probe(&self) -> LinkPermission {
         LinkPermission::Unavailable
@@ -345,21 +337,30 @@ impl WindowsLink for ScriptedLink {
     }
 }
 
-pub struct WindowsBackend<L: WindowsLink = DefaultLink> {
+pub struct WindowsBackend<L: WindowsLink = NullLink> {
     link: Arc<L>,
 }
 
-impl WindowsBackend<DefaultLink> {
+impl WindowsBackend<NullLink> {
     pub fn new() -> Self {
         Self {
-            link: Arc::new(DefaultLink::default()),
+            link: Arc::new(NullLink),
         }
     }
 }
 
-impl Default for WindowsBackend<DefaultLink> {
+impl Default for WindowsBackend<NullLink> {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(windows)]
+impl WindowsBackend<link::MediaLink> {
+    pub fn system() -> Self {
+        Self {
+            link: Arc::new(link::MediaLink::default()),
+        }
     }
 }
 
@@ -481,7 +482,7 @@ impl<L: WindowsLink> RecordingBackend for WindowsRecording<L> {
 
 #[cfg(target_os = "windows")]
 pub(crate) fn default_backend() -> Arc<dyn Backend> {
-    Arc::new(WindowsBackend::new())
+    Arc::new(WindowsBackend::system())
 }
 
 #[cfg(test)]
