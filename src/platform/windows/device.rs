@@ -22,13 +22,18 @@ use super::{
     LinkFailure,
     audio::{self, Microphone},
     logic::{
-        Mode, Pacer, TICKS_PER_SECOND, TIMED_OUT, UPRIGHT, bgrx_to_bgr, bgrx_to_rgba, choose_mode,
+        Mode, Pacer, TICKS_PER_SECOND, TIMED_OUT, bgrx_to_bgr, bgrx_to_rgba, choose_mode,
         failure_from_hresult, top_down,
     },
     media::{self, Runtime, attributes, media_type, pack, unpack},
     writer::Mp4Writer,
 };
-use crate::options::{Frame, Photo, PhotoOptions, Recording, RecordingOptions, Resolution};
+use crate::options::{
+    Frame, Orientation, Photo, PhotoOptions, Recording, RecordingOptions, Resolution,
+};
+
+// why: a desktop camera gives a wide picture and does not turn, and the macOS backend reports this value for it.
+pub const UPRIGHT: Orientation = Orientation::LandscapeLeft;
 
 const VIDEO: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 const WARM_UP_FRAMES: u32 = 8;

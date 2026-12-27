@@ -19,8 +19,8 @@ use windows::{
 
 use super::{
     LinkFailure, LinkPermission, WindowsLink,
-    device::{self, Command, Message, Reply},
-    logic::{Consent, TIMED_OUT, UPRIGHT, consent_permission, failure_from_hresult},
+    device::{self, Command, Message, Reply, UPRIGHT},
+    logic::{Consent, TIMED_OUT, consent_permission, failure_from_hresult},
     media::{self, Runtime},
 };
 use crate::options::{
