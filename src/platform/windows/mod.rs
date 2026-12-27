@@ -1,3 +1,16 @@
+#[cfg(windows)]
+mod audio;
+#[cfg(windows)]
+mod device;
+#[cfg(windows)]
+mod link;
+#[cfg(any(windows, test))]
+mod logic;
+#[cfg(windows)]
+mod media;
+#[cfg(windows)]
+mod writer;
+
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -25,14 +38,22 @@ pub enum LinkPermission {
 pub enum LinkFailure {
     Busy,
     Missing,
+    Denied,
     AudioPermission,
     Format,
     Orientation,
     Interrupted,
     Unavailable,
+    Failed(i32),
 }
 
-pub trait NokhwaLink: Send + Sync {
+pub trait WindowsLink: Send + Sync {
+    fn session(link: &Arc<Self>) -> Arc<Self>
+    where
+        Self: Sized,
+    {
+        Arc::clone(link)
+    }
     fn permission_probe(&self) -> LinkPermission;
     fn request_permission(&self) -> LinkPermission;
     fn mic_permission_probe(&self) -> LinkPermission;
@@ -48,13 +69,25 @@ pub trait NokhwaLink: Send + Sync {
     fn close_device(&self) -> Result<(), LinkFailure>;
 }
 
-fn broken_link() -> CameraError {
-    CameraError::new(ErrorKind::Backend)
+fn camera_error(failure: LinkFailure) -> CameraError {
+    let kind = match failure {
+        LinkFailure::Busy => ErrorKind::DeviceBusy,
+        LinkFailure::Missing | LinkFailure::Unavailable => ErrorKind::NotAvailable,
+        LinkFailure::Denied => ErrorKind::PermissionDenied,
+        LinkFailure::AudioPermission => ErrorKind::MicPermissionDenied,
+        LinkFailure::Format => ErrorKind::FormatUnsupported,
+        LinkFailure::Orientation => ErrorKind::OrientationUnsupported,
+        LinkFailure::Interrupted => ErrorKind::Interrupted,
+        LinkFailure::Failed(status) => {
+            return CameraError::new(ErrorKind::Backend).with_status(i64::from(status));
+        }
+    };
+    CameraError::new(kind)
 }
 
 pub struct NullLink;
 
-impl NokhwaLink for NullLink {
+impl WindowsLink for NullLink {
     fn permission_probe(&self) -> LinkPermission {
         LinkPermission::Unavailable
     }
@@ -220,7 +253,7 @@ impl Default for ScriptedLink {
 }
 
 #[cfg(test)]
-impl NokhwaLink for ScriptedLink {
+impl WindowsLink for ScriptedLink {
     fn permission_probe(&self) -> LinkPermission {
         self.lock()
             .permission_probe
@@ -304,7 +337,7 @@ impl NokhwaLink for ScriptedLink {
     }
 }
 
-pub struct WindowsBackend<L: NokhwaLink> {
+pub struct WindowsBackend<L: WindowsLink> {
     link: Arc<L>,
 }
 
@@ -322,13 +355,22 @@ impl Default for WindowsBackend<NullLink> {
     }
 }
 
-impl<L: NokhwaLink> WindowsBackend<L> {
+#[cfg(windows)]
+impl WindowsBackend<link::MediaLink> {
+    pub fn system() -> Self {
+        Self {
+            link: Arc::new(link::MediaLink::default()),
+        }
+    }
+}
+
+impl<L: WindowsLink> WindowsBackend<L> {
     pub fn with_link(link: Arc<L>) -> Self {
         Self { link }
     }
 }
 
-impl<L: NokhwaLink + 'static> Backend for WindowsBackend<L> {
+impl<L: WindowsLink + 'static> Backend for WindowsBackend<L> {
     fn permission(&self) -> Result<PermissionState, CameraError> {
         match self.link.permission_probe() {
             LinkPermission::Granted => Ok(PermissionState::Granted),
@@ -352,57 +394,30 @@ impl<L: NokhwaLink + 'static> Backend for WindowsBackend<L> {
     }
 
     fn devices(&self) -> Result<Vec<CameraInfo>, CameraError> {
-        match self.link.device_list() {
-            Ok(list) => Ok(list),
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(broken_link()),
-        }
+        self.link.device_list().map_err(camera_error)
     }
 
     fn open_device(&self, id: &CameraId) -> Result<Box<dyn DeviceBackend>, CameraError> {
-        match self.link.open_device(id) {
-            Ok(()) => Ok(Box::new(WindowsDevice {
-                link: Arc::clone(&self.link),
-            })),
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(broken_link()),
-        }
+        let link = L::session(&self.link);
+        link.open_device(id).map_err(camera_error)?;
+        Ok(Box::new(WindowsDevice { link }))
     }
 }
 
-pub struct WindowsDevice<L: NokhwaLink> {
+pub struct WindowsDevice<L: WindowsLink> {
     link: Arc<L>,
 }
 
-impl<L: NokhwaLink + 'static> DeviceBackend for WindowsDevice<L> {
+impl<L: WindowsLink + 'static> DeviceBackend for WindowsDevice<L> {
     fn capture_photo(&self, options: &PhotoOptions) -> Result<Photo, CameraError> {
-        match self.link.capture_photo(options) {
-            Ok(photo) => Ok(photo),
-            Err(LinkFailure::Format) => Err(CameraError::new(ErrorKind::FormatUnsupported)),
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(broken_link()),
-        }
+        self.link.capture_photo(options).map_err(camera_error)
     }
 
     fn start_preview(&self) -> Result<Box<dyn PreviewBackend>, CameraError> {
-        match self.link.start_preview() {
-            Ok(()) => Ok(Box::new(WindowsPreview {
-                link: Arc::clone(&self.link),
-            })),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(broken_link()),
-        }
+        self.link.start_preview().map_err(camera_error)?;
+        Ok(Box::new(WindowsPreview {
+            link: Arc::clone(&self.link),
+        }))
     }
 
     fn start_recording(
@@ -422,50 +437,24 @@ impl<L: NokhwaLink + 'static> DeviceBackend for WindowsDevice<L> {
                 }
             }
         }
-        match self.link.start_recording(options) {
-            Ok(()) => Ok(Box::new(WindowsRecording {
-                link: Arc::clone(&self.link),
-            })),
-            Err(LinkFailure::AudioPermission) => {
-                Err(CameraError::new(ErrorKind::MicPermissionDenied))
-            }
-            Err(LinkFailure::Format) => Err(CameraError::new(ErrorKind::FormatUnsupported)),
-            Err(LinkFailure::Orientation) => {
-                Err(CameraError::new(ErrorKind::OrientationUnsupported))
-            }
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(LinkFailure::Interrupted) => Err(broken_link()),
-        }
+        self.link.start_recording(options).map_err(camera_error)?;
+        Ok(Box::new(WindowsRecording {
+            link: Arc::clone(&self.link),
+        }))
     }
 
     fn close(&self) -> Result<(), CameraError> {
-        match self.link.close_device() {
-            Ok(()) => Ok(()),
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(broken_link()),
-        }
+        self.link.close_device().map_err(camera_error)
     }
 }
 
-pub struct WindowsPreview<L: NokhwaLink> {
+pub struct WindowsPreview<L: WindowsLink> {
     link: Arc<L>,
 }
 
-impl<L: NokhwaLink> PreviewBackend for WindowsPreview<L> {
+impl<L: WindowsLink> PreviewBackend for WindowsPreview<L> {
     fn next_frame(&self) -> Result<Frame, CameraError> {
-        match self.link.next_frame() {
-            Ok(frame) => Ok(frame),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(broken_link()),
-        }
+        self.link.next_frame().map_err(camera_error)
     }
 
     fn close(&self) -> Result<(), CameraError> {
@@ -473,36 +462,27 @@ impl<L: NokhwaLink> PreviewBackend for WindowsPreview<L> {
     }
 }
 
-pub struct WindowsRecording<L: NokhwaLink> {
+pub struct WindowsRecording<L: WindowsLink> {
     link: Arc<L>,
 }
 
-impl<L: NokhwaLink> RecordingBackend for WindowsRecording<L> {
+impl<L: WindowsLink> RecordingBackend for WindowsRecording<L> {
     fn orientation(&self) -> Orientation {
         self.link.recording_orientation()
     }
 
     fn stop(&self) -> Result<Recording, CameraError> {
-        match self.link.stop_recording() {
-            Ok(recording) => Ok(recording),
-            Err(LinkFailure::Interrupted) => Err(CameraError::new(ErrorKind::Interrupted)),
-            Err(LinkFailure::Unavailable) => Err(CameraError::new(ErrorKind::NotAvailable)),
-            Err(_) => Err(broken_link()),
-        }
+        self.link.stop_recording().map_err(camera_error)
     }
 
     fn cancel(&self) -> Result<(), CameraError> {
-        match self.link.cancel_recording() {
-            Ok(()) => Ok(()),
-            Err(LinkFailure::Unavailable) => Err(CameraError::new(ErrorKind::NotAvailable)),
-            Err(_) => Err(broken_link()),
-        }
+        self.link.cancel_recording().map_err(camera_error)
     }
 }
 
 #[cfg(target_os = "windows")]
 pub(crate) fn default_backend() -> Arc<dyn Backend> {
-    Arc::new(WindowsBackend::new())
+    Arc::new(WindowsBackend::system())
 }
 
 #[cfg(test)]
@@ -510,7 +490,8 @@ mod tests {
     use std::sync::Arc;
 
     use super::{
-        LinkFailure, LinkPermission, ScriptedLink, WindowsBackend, WindowsPreview, WindowsRecording,
+        LinkFailure, LinkPermission, NullLink, ScriptedLink, WindowsBackend, WindowsPreview,
+        WindowsRecording,
     };
     use crate::backend::{Backend, PreviewBackend, RecordingBackend};
     use crate::camera::Camera;
@@ -530,7 +511,7 @@ mod tests {
 
     #[test]
     fn null_link_resolves_not_available_through_camera() {
-        let camera = Camera::with_backend(Arc::new(WindowsBackend::new()));
+        let camera = Camera::with_backend(Arc::new(WindowsBackend::with_link(Arc::new(NullLink))));
 
         let err = camera.permission().expect_err("permission unavailable");
         assert_eq!(err.kind(), ErrorKind::NotAvailable);
@@ -774,6 +755,29 @@ mod tests {
         assert_eq!(err.kind(), ErrorKind::NotAvailable);
 
         preview.close().expect("preview close");
+    }
+
+    #[test]
+    fn a_refused_camera_and_a_platform_failure_keep_their_meaning() {
+        let link = scripted();
+        let backend = WindowsBackend::with_link(Arc::clone(&link));
+
+        link.fail_open_device(LinkFailure::Denied);
+        let err = backend.open_device(&camera_id()).err().expect("denied");
+        assert_eq!(err.code(), "ERR_CAMERA_PERMISSION_DENIED");
+
+        link.fail_open_device(LinkFailure::Failed(-5));
+        let err = backend.open_device(&camera_id()).err().expect("failed");
+        assert_eq!(err.kind(), ErrorKind::Backend);
+        assert_eq!(err.status(), Some(-5));
+
+        link.set_open_device();
+        let device = backend.open_device(&camera_id()).expect("open");
+        link.fail_capture_photo(LinkFailure::Interrupted);
+        let err = device
+            .capture_photo(&PhotoOptions::default())
+            .expect_err("preempted");
+        assert_eq!(err.kind(), ErrorKind::Interrupted);
     }
 
     #[test]

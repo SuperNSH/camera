@@ -115,7 +115,7 @@ The federated interface in `camera_platform_interface`; the app-facing rows abov
 | `camera_android` — classic Camera2 over a method channel | the Android link seam, `src/platform/` | the same seam, through `tsx/` | Platform only. Camera2 is what the crate uses; none of the plugin's code is ported | the `android-camera` CI job |
 | `camera_android_camerax` — CameraX, the brief's recommended Android path | not used | not used | Not covered. NSH resolves no Maven dependencies, so the crate uses Camera2 (see `decisions.md`) | none |
 | `camera_avfoundation` — iOS and macOS AVFoundation | `AppleBackend::system()`, `src/platform/apple/` | the same, through `tsx/rust.ts` | Platform only. Wired. Builds and passes tests in CI. Not yet tried on a real device | tests in `platform/apple/`, `writer_tests.rs` |
-| `camera_windows` — Media Foundation | the Windows link seam, through nokhwa | the same seam, through `tsx/` | Platform only. Unwired, as above | `windows_bridge_reports_not_available` (`bridges.rs`) |
+| `camera_windows` — Media Foundation | `WindowsBackend::system()`, `src/platform/windows/` | the same, through `tsx/rust.ts` | Platform only. Wired. Builds and passes tests in CI. Not yet tried on a real device | `tests/windows-camera/`, tests in `platform/windows/` |
 | `camera_web` — getUserMedia; `NotAllowedError`, `NotFoundError`, `NotReadableError`, `OverconstrainedError` | not in the API | not in the API | Not covered. Web is out of scope per the brief. Its failure modes map onto our codes in [goals.md](goals.md) | none |
 | not in either reference | the Linux link seam, through nokhwa | the same seam, through `tsx/` | Platform only. Unwired, as above | `linux_bridge_reports_not_available` (`bridges.rs`) |
 

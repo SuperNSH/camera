@@ -1,13 +1,13 @@
 ---
 title: Overview & Installation
-summary: A camera API for Native Shell apps in Rust and TSX. Real capture works on macOS, iOS and Android; other platforms are not wired yet.
+summary: A camera API for Native Shell apps in Rust and TSX. Real capture works on macOS, iOS, Android and Windows; other platforms are not wired yet.
 ---
 
 ## What it is
 
 `nsh-camera` gives Native Shell apps one API for listing cameras, taking photos, recording video and reading preview frames, in Rust and TSX. It is a supernsh library.
 
-Real capture works on the platforms listed below. Two test backends, `FakeBackend` in Rust and `memoryBackend()` in TSX, run camera screens without a camera.
+**Real capture is new.** macOS and iOS use AVFoundation, and Windows uses Media Foundation. It builds and passes tests in CI, and has not been tried on a real device. Other platforms fail with `ERR_CAMERA_NOT_AVAILABLE`. Two test backends, `FakeBackend` in Rust and `memoryBackend()` in TSX, run camera screens without a camera.
 
 ## Installation
 
@@ -73,7 +73,7 @@ pub fn take_photo() -> Result<Photo, CameraError> {
 |---|---|---|
 | macOS, iOS | AVFoundation | Builds and passes tests in CI. Not yet tried on a real device |
 | Android 8.0 and later | Camera2 | Builds and passes tests in CI. Not yet tried on a real device |
-| Windows | nokhwa | Not wired: `ERR_CAMERA_NOT_AVAILABLE` |
+| Windows | Media Foundation | Builds and passes tests in CI. Not yet tried on a real device |
 | Linux | nokhwa | Not wired: `ERR_CAMERA_NOT_AVAILABLE` |
 | Web | none | Out of scope |
 
@@ -83,6 +83,7 @@ pub fn take_photo() -> Result<Photo, CameraError> {
 
 - `new Camera()` in TSX has no backend and only returns `ERR_CAMERA_NOT_AVAILABLE`. Pass `rustBackend()` from `nsh-camera/rust` to reach the platform camera.
 - `Camera::new()` in Rust uses the platform camera. Its calls can block, so run them off the UI thread.
+- On Windows there is no permission prompt: the privacy switches in Settings decide. HEIF needs codecs from the Microsoft Store, a camera always reports `landscape-left`, and Windows N editions need the Media Feature Pack.
 - On Android the app must be in the foreground. In the background a running recording is discarded and `stop` returns `ERR_CAMERA_INTERRUPTED`.
 - There is no preview view. Preview is a stream you read one frame at a time, as tightly packed RGBA8.
 - Recordings are returned as bytes in memory, not as files.

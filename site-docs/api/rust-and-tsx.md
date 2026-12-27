@@ -36,7 +36,7 @@ From `"nsh-camera/memory"`: `memoryBackend`, `MemoryCamera`, `MemoryCameraConfig
 - **Test backend**: `FakeBackend`.
 - **Data types**: `CameraId`, `CameraInfo`, `CameraPosition`, `PermissionState`, `Resolution`, `Orientation`, `PhotoOptions`, `Photo`, `RecordingOptions`, `Recording`, `Frame`.
 - **Errors**: `CameraError` (`new`, `with_status`, `kind`, `status`, `code`), `ErrorKind` (`code`, `message`).
-- **Platform backends**: `AppleBackend`, `AndroidBackend`, `LinuxBackend`, `WindowsBackend`, `UnsupportedBackend`. `new()` on these types is unwired; `Camera::new()` picks the wired one.
+- **Platform backends**: `AppleBackend`, `AndroidBackend`, `LinuxBackend`, `WindowsBackend`, `UnsupportedBackend`. `new()` on these types is unwired; `Camera::new()` picks the wired one. `AppleBackend::system()` is AVFoundation, on macOS and iOS only. `WindowsBackend::system()` is Media Foundation, on Windows only.
 - **Native module**: `NativeCamera`, registered as `nsh-camera/native`.
 
 The methods match the TSX table in snake case and are synchronous. `Camera` also has `new`, which uses the platform's backend, and `with_backend`.
