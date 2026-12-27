@@ -100,7 +100,8 @@ jobs:
       - name: Install Linux packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y $LINUX_PACKAGES linux-headers-$(uname -r) linux-modules-extra-$(uname -r) \
+          sudo apt-get install -y linux-modules-extra-$(uname -r) || echo "no extra modules package for $(uname -r)"
+          sudo apt-get install -y $LINUX_PACKAGES linux-headers-$(uname -r) \
             gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
             gstreamer1.0-plugins-ugly gstreamer1.0-libav gstreamer1.0-pulseaudio pulseaudio pulseaudio-utils v4l-utils ffmpeg
       - name: Load the virtual cameras
@@ -110,6 +111,8 @@ jobs:
           git fetch -q --depth 1 https://github.com/v4l2loopback/v4l2loopback 0f9ee86760b7f2bea174b7e3e7a1d38845da0ab4
           git checkout -q FETCH_HEAD
           make
+          uname -r
+          find /lib/modules/$(uname -r) -name '*videodev*' -o -name '*vivid*' -o -name '*v4l2*'
           sudo modprobe videodev
           sudo insmod ./v4l2loopback.ko devices=2 video_nr=10,11 card_label=raw,mjpg exclusive_caps=1,1
           sudo modprobe vivid n_devs=1 node_types=0x1 num_inputs=1 input_types=0 vid_cap_nr=20
