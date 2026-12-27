@@ -84,7 +84,7 @@ fn seconds(movie: &[u8]) -> Option<f64> {
         0 => (number(header.get(12..16)?), number(header.get(16..20)?)),
         _ => (number(header.get(20..24)?), number(header.get(24..32)?)),
     };
-    (scale > 0).then(|| length as f64 / scale as f64)
+    (scale > 0).then_some(length as f64 / scale as f64)
 }
 
 fn child<'a>(mut boxes: &'a [u8], name: &[u8; 4]) -> Option<&'a [u8]> {
