@@ -4,7 +4,7 @@ use std::{
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc,
         atomic::{AtomicU64, Ordering},
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -59,14 +59,8 @@ const H264_ENCODERS: [H264; 6] = [
     },
 ];
 
-// why: an audio clock advances in steps, and h264parse drops the PTS of a frame that repeats one.
-fn stamp(last: Option<gst::ClockTime>, now: gst::ClockTime) -> gst::ClockTime {
-    last.map_or(now, |last| now.max(last + gst::ClockTime::MSECOND))
-}
-
 pub(super) struct Feed {
     source: gst_app::AppSrc,
-    last: Mutex<Option<gst::ClockTime>>,
 }
 
 impl Feed {
@@ -75,13 +69,10 @@ impl Feed {
         else {
             return;
         };
-        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
-        let time = stamp(*last, now);
-        *last = Some(time);
         let mut buffer = buffer.copy();
         {
             let buffer = buffer.make_mut();
-            buffer.set_pts(time);
+            buffer.set_pts(now);
             buffer.set_dts(None);
             buffer.set_duration(None);
         }
@@ -367,6 +358,8 @@ fn attempt(
          video/x-raw,format={} ! {} name=encoder ! h264parse name=coded ! queue ! mux. {audio}",
         encoder.pixels, encoder.element
     ))?;
+    // why: a sound server's clock can stand still for many frames, and h264parse drops repeated times.
+    pipeline.use_clock(Some(&gst::SystemClock::obtain()));
     element(&pipeline, "file")?.set_property("location", folder.file());
     tune(&element(&pipeline, "encoder")?, encoder.element, mode);
 
@@ -413,10 +406,7 @@ fn attempt(
 
     let recorder = Recorder {
         pipeline,
-        feed: Arc::new(Feed {
-            source,
-            last: Mutex::new(None),
-        }),
+        feed: Arc::new(Feed { source }),
         microphone,
         progress,
         camera: Arc::clone(camera),
@@ -465,15 +455,6 @@ mod tests {
             ..options()
         };
         assert_eq!(check(&turned), Err(LinkFailure::Orientation));
-    }
-
-    #[test]
-    fn video_times_always_move_forward() {
-        let at = gst::ClockTime::from_mseconds;
-        assert_eq!(stamp(None, at(10)), at(10));
-        assert_eq!(stamp(Some(at(10)), at(43)), at(43));
-        assert_eq!(stamp(Some(at(10)), at(10)), at(11));
-        assert_eq!(stamp(Some(at(10)), at(9)), at(11));
     }
 
     #[test]
