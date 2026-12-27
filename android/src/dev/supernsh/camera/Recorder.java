@@ -7,11 +7,8 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.util.Size;
 import android.view.Surface;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 
 final class Recorder {
     private static final long SHORTEST_MS = 1000;
@@ -79,7 +76,7 @@ final class Recorder {
         if (left > 0) Thread.sleep(left);
     }
 
-    byte[] stop() throws Exception {
+    String stop() throws CameraBridge.Failure {
         try {
             media.stop();
         } catch (RuntimeException error) {
@@ -87,20 +84,18 @@ final class Recorder {
             throw new CameraBridge.Failure(CameraBridge.FAILED);
         }
         if (broken) throw new CameraBridge.Failure(CameraBridge.FAILED);
-        try (InputStream in = new FileInputStream(file)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream((int) file.length());
-            byte[] chunk = new byte[1 << 16];
-            int read;
-            while ((read = in.read(chunk)) > 0) out.write(chunk, 0, read);
-            return out.toByteArray();
-        }
+        return file.getAbsolutePath();
     }
 
-    void discard() {
+    void release() {
         if (media != null) {
             media.release();
             media = null;
         }
+    }
+
+    void discard() {
+        release();
         if (file.exists() && !file.delete()) Log.w(CameraBridge.TAG, "cannot delete " + file);
     }
 }

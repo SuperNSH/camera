@@ -29,6 +29,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -323,19 +324,20 @@ final class Session {
         waitForFrames(finishing.firstFrame + SETTLE_FRAMES);
         finishing.waitForData();
         recorder = null;
-        byte[] video;
+        String video = null;
         try {
             stopRepeating();
             video = finishing.stop();
         } finally {
-            finishing.discard();
+            if (video == null) finishing.discard();
+            else finishing.release();
             restore();
         }
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         DataOutputStream data = CameraBridge.ok(out);
         data.writeInt(finishing.size.getWidth());
         data.writeInt(finishing.size.getHeight());
-        data.write(video);
+        data.write(video.getBytes(StandardCharsets.UTF_8));
         return out.toByteArray();
     }
 

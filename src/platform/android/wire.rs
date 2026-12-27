@@ -1,3 +1,5 @@
+use std::{fs, path::Path};
+
 use super::{LinkFailure, convert};
 use crate::options::{
     CameraId, CameraInfo, CameraPosition, Frame, Orientation, Photo, Recording, Resolution,
@@ -139,8 +141,11 @@ pub(super) fn recording(payload: &[u8]) -> Result<Recording, LinkFailure> {
         width: reader.u32()?,
         height: reader.u32()?,
     };
+    let file = Path::new(std::str::from_utf8(reader.0).map_err(|_| LinkFailure::Failed)?);
+    let data = fs::read(file).map_err(|_| LinkFailure::Failed)?;
+    let _ = fs::remove_file(file);
     Ok(Recording {
-        data: reader.0.to_vec(),
+        data,
         mime: "video/mp4",
         resolution,
     })
@@ -229,14 +234,41 @@ mod tests {
         assert_eq!(token(&[1]), Err(LinkFailure::Failed));
     }
 
+    fn clip(name: &str) -> std::path::PathBuf {
+        let file =
+            std::env::temp_dir().join(format!("nsh-camera-{name}-{}.mp4", std::process::id()));
+        fs::write(&file, [1, 2]).expect("write the clip");
+        file
+    }
+
+    fn stopped(file: &Path) -> Result<Recording, LinkFailure> {
+        let mut bytes = vec![0, 0, 5, 0, 0, 0, 2, 208];
+        bytes.extend(file.to_str().expect("a UTF-8 path").as_bytes());
+        recording(&bytes)
+    }
+
     #[test]
-    fn a_recording_is_mp4_of_the_encoded_size() {
-        let recording = recording(&[0, 0, 5, 0, 0, 0, 2, 208, 1, 2]).expect("recording");
+    fn a_recording_is_read_from_its_file_which_is_then_deleted() {
+        let file = clip("read");
+        let recording = stopped(&file).expect("recording");
         assert_eq!(
             (recording.resolution.width, recording.resolution.height),
             (1280, 720)
         );
         assert_eq!(recording.mime, "video/mp4");
         assert_eq!(recording.data, [1, 2]);
+        assert!(!file.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_recording_that_cannot_be_read_keeps_its_file() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let file = clip("unread");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).expect("lock the clip");
+        assert_eq!(stopped(&file), Err(LinkFailure::Failed));
+        assert!(file.exists());
+        fs::remove_file(&file).expect("remove the clip");
     }
 }
