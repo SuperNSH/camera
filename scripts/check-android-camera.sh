@@ -88,11 +88,12 @@ for file in photo-back.jpg photo-front.jpg photo-turned.jpg frame.rgba frame.siz
 done
 
 decodes() {
-  errors=$(ffmpeg -v error -xerror -i "$1" -f null - 2>&1)
-  if [ -n "$errors" ]; then
-    echo "$1 does not decode cleanly: $errors" >&2
+  errors=$(ffprobe -v error -count_frames -show_entries stream=nb_read_frames -of default=nw=1:nk=1 "$1" 2>&1 > "$out/counted")
+  if [ -n "$errors" ] || [ ! -s "$out/counted" ] || grep -qvxE '[1-9][0-9]*' "$out/counted"; then
+    echo "$1 does not decode cleanly: $errors $(cat "$out/counted")" >&2
     return 1
   fi
+  rm "$out/counted"
 }
 
 codecs() {
