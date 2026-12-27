@@ -112,6 +112,7 @@ objc2-core-audio-types = { version = "0.3.2", default-features = false, features
     "objc2",
 ] }
 objc2-core-media = { version = "0.3.2", default-features = false, features = [
+    "CMBase",
     "CMBlockBuffer",
     "objc2-core-audio-types",
 ] }

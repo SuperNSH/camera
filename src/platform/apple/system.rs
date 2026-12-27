@@ -808,11 +808,10 @@ impl SystemLink {
         {
             session.apply(&format, duration)?;
         }
-        let pinned = TURNS.then(|| options.orientation.unwrap_or_else(held));
         let mark = {
             let mut feed = self.shared.feed();
             feed.requested = options.orientation;
-            feed.pinned = pinned;
+            feed.pinned = TURNS.then(|| options.orientation.unwrap_or_else(held));
             session.orient(&mut feed);
             feed.frames
         };
@@ -827,7 +826,7 @@ impl SystemLink {
         };
         // why: frames still in flight have the old size, so wait for two new ones.
         let fresh =
-            |feed: &Feed| feed.frames >= mark + 2 && feed.applied == pinned && fitting(feed);
+            |feed: &Feed| feed.frames >= mark + 2 && feed.applied == feed.pinned && fitting(feed);
         let (width, height) = {
             let feed = self.shared.wait(START_WAIT, fresh);
             feed.stopped()?;
@@ -1124,6 +1123,9 @@ fn turn_photo(_connection: &AVCaptureConnection, _orientation: Orientation) {}
 
 #[cfg(test)]
 mod tests {
+    use objc2_core_foundation::CFRetained;
+    use objc2_core_video::CVPixelBufferCreate;
+
     use super::*;
     use crate::{Camera, ErrorKind, platform::apple::AppleBackend};
 
@@ -1159,6 +1161,46 @@ mod tests {
             Err(LinkFailure::Closed)
         );
         assert_eq!(link.close_device(), Ok(()));
+    }
+
+    #[test]
+    fn the_delegates_register_with_their_protocols() {
+        let shared = Arc::new(Shared::default());
+        drop(Samples::new(shared, false));
+        drop(Shot::new(mpsc::channel().0));
+    }
+
+    #[test]
+    fn a_padded_bgra_pixel_buffer_becomes_tightly_packed_rgba() {
+        let mut made: *mut CVPixelBuffer = std::ptr::null_mut();
+        // SAFETY: the out pointer is a live local, checked before use.
+        let buffer = unsafe {
+            let status = CVPixelBufferCreate(
+                None,
+                6,
+                2,
+                kCVPixelFormatType_32BGRA,
+                None,
+                NonNull::from(&mut made),
+            );
+            assert_eq!(status, kCVReturnSuccess);
+            CFRetained::from_raw(NonNull::new(made).expect("a pixel buffer"))
+        };
+        // SAFETY: the buffer is locked while its second row is written.
+        unsafe {
+            let flags = CVPixelBufferLockFlags::empty();
+            assert_eq!(
+                CVPixelBufferLockBaseAddress(&buffer, flags),
+                kCVReturnSuccess
+            );
+            let base = CVPixelBufferGetBaseAddress(&buffer).cast::<u8>();
+            let second = base.add(CVPixelBufferGetBytesPerRow(&buffer));
+            second.copy_from_nonoverlapping([1, 2, 3, 4].as_ptr(), 4);
+            CVPixelBufferUnlockBaseAddress(&buffer, flags);
+        }
+        let data = rgba(&buffer).expect("a BGRA buffer converts");
+        assert_eq!(data.len(), 6 * 2 * 4);
+        assert_eq!(&data[6 * 4..6 * 4 + 4], &[3, 2, 1, 4]);
     }
 
     #[test]
