@@ -364,6 +364,13 @@ impl Default for LinuxBackend<NullLink> {
     }
 }
 
+#[cfg(target_os = "linux")]
+impl LinuxBackend<capture::GstLink> {
+    pub fn system() -> Self {
+        Self::with_link(Arc::new(capture::GstLink))
+    }
+}
+
 impl<L: LinuxLink> LinuxBackend<L> {
     pub fn with_link(link: Arc<L>) -> Self {
         Self { link }
@@ -504,7 +511,7 @@ impl<L: LinuxLink> RecordingBackend for LinuxRecording<L> {
 
 #[cfg(target_os = "linux")]
 pub(crate) fn default_backend() -> Arc<dyn Backend> {
-    Arc::new(LinuxBackend::with_link(Arc::new(capture::GstLink)))
+    Arc::new(LinuxBackend::system())
 }
 
 #[cfg(test)]
@@ -529,6 +536,18 @@ mod tests {
             audio,
             orientation,
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_system_backend_reads_this_machine_and_refuses_an_unknown_camera() {
+        let camera = Camera::with_backend(Arc::new(LinuxBackend::system()));
+        camera.permission().expect("the video nodes can be read");
+        let error = camera
+            .open(&CameraId("no-such-camera".into()))
+            .err()
+            .expect("nothing to open");
+        assert_eq!(error.kind(), ErrorKind::NotAvailable);
     }
 
     #[test]
