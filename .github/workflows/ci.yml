@@ -147,6 +147,8 @@ jobs:
           save-cache: ${{ github.ref == 'refs/heads/master' }}
           pr-comment: false
       - name: Take photos, preview frames and recordings
+        env:
+          GST_DEBUG: "2"
         run: |
           export NSH_CAMERA_OUT="$RUNNER_TEMP/captured"
           mkdir -p "$NSH_CAMERA_OUT"

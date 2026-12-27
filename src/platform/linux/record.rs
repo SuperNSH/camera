@@ -422,7 +422,6 @@ fn attempt(
         .0
         .map_err(|_| LinkFailure::Failed)?;
     camera.update(|frames| frames.feed = Some(Arc::clone(&recorder.feed)));
-    recorder.feed.push(sample);
     let audio = recorder.microphone.is_some();
     recorder
         .progress
