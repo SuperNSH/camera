@@ -86,7 +86,6 @@ These are the finish conditions, not a status report; `docs/parity.md` tracks wh
 | Scripted fake and memory backends drive the whole surface without a device | `tests/fake_backend.rs`; `examples/tsx-app/tests/camera.test.tsx` and `examples/tsx-app/tests/device.test.tsx` |
 | Every unwired bridge resolves `ERR_CAMERA_NOT_AVAILABLE` | `tests/bridges.rs`: `apple_bridge_reports_not_available`, `android_bridge_reports_not_available`, `windows_bridge_reports_not_available`, `linux_bridge_reports_not_available`, `unsupported_backend_reports_not_available` |
 | Dropping a device, preview or recording releases it | `tests/release.rs` |
-| The Apple backend lists cameras, refuses an unknown one and writes H.264 and AAC into an MP4 | `src/platform/apple/system.rs` and `writer_tests.rs` on the macOS runner, which has no camera |
 | Rust gates and the TypeScript typecheck, build and test pass | `.github/workflows/ci.yml`, which never runs on a developer machine |
 
 ## Non-goals

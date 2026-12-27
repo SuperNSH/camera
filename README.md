@@ -105,16 +105,9 @@ Use `rustBackend()` from `nsh-camera/rust` to reach the platform camera through 
 | Linux | nokhwa seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
 | Web | none | Out of scope |
 
-Every platform compiles the API and the error contract. A platform without a backend answers `ERR_CAMERA_NOT_AVAILABLE`.
+A platform without a backend answers `ERR_CAMERA_NOT_AVAILABLE`.
 
-### macOS and iOS
-
-- Needs macOS 14 or iOS 15, the oldest systems NSH runs on.
-- The crate adds the camera and microphone usage descriptions, and the macOS camera and microphone entitlements, to the apps that depend on it.
-- `requestPermission()` shows the system prompt and waits up to 60 seconds. Called on the main thread from Rust, it shows the prompt and returns `NotDetermined` at once.
-- Photos are JPEG, or HEIF where the camera offers it. Recordings are H.264 MP4, with AAC when audio is on.
-- On iOS, photos, frames and recordings follow the way the device is held. A recording keeps the orientation it started with, and `orientation()` reports the current one. A Mac camera does not turn: it reports `landscape-left`, and any other locked orientation fails with `ERR_CAMERA_ORIENTATION_UNSUPPORTED`.
-- The iOS simulator has no camera.
+On macOS and iOS the crate adds the usage descriptions and the macOS entitlements to your app. Photos are JPEG, or HEIF where the camera offers it, and recordings are H.264 MP4. iOS output follows the way the device is held. A Mac camera does not turn: it reports `landscape-left` and accepts no other locked orientation. The iOS simulator has no camera.
 
 ## Layout
 
@@ -138,7 +131,7 @@ CI runs on every push to `master` and on pull requests:
 - **Demo**, on `master` only (or manual dispatch with `demo: true`): NSH 0.11.1 packages `examples/demo` for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The Apple builds are added once GitHub has a free Mac; until then the release keeps the previous ones.
 - **Pages**, on `master` only: the demo's web build is deployed to GitHub Pages at https://supernsh.github.io/camera/.
 
-No camera has been opened in CI: the runners have none. On macOS, CI lists cameras, reads the permission and writes an MP4 from made-up frames and sound. Real capture, permission prompts, rotation and interruptions have not been tried on a device. `docs/parity.md` tracks the evidence.
+No camera has been opened in CI: the runners have none. Real capture, permission prompts, rotation and interruptions have not been tried on a device. `docs/parity.md` tracks the evidence.
 
 ## Development
 

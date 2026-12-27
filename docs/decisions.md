@@ -10,20 +10,13 @@ Consequence: two test suites, one per side, and CI gates both. Every rule in `do
 
 ## The crate depends on nsh-core and each platform's own bindings
 
-`nsh-core = "0.11.1"` for the TSX binding below. Platform crates are target dependencies, so a build only compiles its own. Apple uses the `objc2` family and `block2` and `dispatch2`, the same bindings the sibling microphone crate uses, under MIT or Apache-2.0 compatible licences.
+`nsh-core = "0.11.1"` for the TSX binding below. Platform crates are target dependencies, so a build only compiles its own. Apple uses the `objc2` family.
 
 `src/platform/` holds one link-layer seam per platform, so the scripted tests run on every host. `new()` on a platform backend is unwired and answers `ERR_CAMERA_NOT_AVAILABLE`; `default_backend()` picks the wired one for the target.
 
-## Apple captures with one AVFoundation session per open device
+## Apple records with AVAssetWriter
 
-`AVCaptureVideoDataOutput` gives the preview frames, `AVCapturePhotoOutput` the photos, and `AVAssetWriter` writes the recording from the same frames. `AVCaptureMovieFileOutput` is not used, so preview and recording share one video output. The writer's temporary file is deleted when the recording is stopped, cancelled or dropped.
-
-- A camera already open in this process is `ERR_CAMERA_DEVICE_BUSY` for a second open.
-- A recording adds the microphone only while it runs.
-- While recording, a photo at another resolution is `ERR_CAMERA_FORMAT_UNSUPPORTED`, because changing the format would end the movie.
-- On iOS the video is rotated to match the way the device is held. A recording keeps its starting orientation; `orientation()` reports the current one. The older `videoOrientation` calls are used because NSH runs on iOS 15.
-- A Mac camera does not turn. It reports `landscape-left`, and no other orientation can be locked.
-- Newer camera types are named by their string values, so the app still starts on the oldest supported systems.
+Preview frames and the recording come from the same video output, and `AVAssetWriter` writes the movie, so both can run at once. While recording, a photo at another resolution is `ERR_CAMERA_FORMAT_UNSUPPORTED`, because changing the format would end the movie. iOS rotation uses the older `videoOrientation` calls because NSH runs on iOS 15.
 
 ## The native TSX binding is wired
 

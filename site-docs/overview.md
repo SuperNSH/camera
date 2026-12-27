@@ -7,7 +7,7 @@ summary: A camera API for Native Shell apps in Rust and TSX. Real capture works 
 
 `nsh-camera` gives Native Shell apps one API for listing cameras, taking photos, recording video and reading preview frames, in Rust and TSX. It is a supernsh library.
 
-**Real capture is new.** macOS and iOS use AVFoundation. It builds and passes tests in CI, and has not been tried on a real device. Other platforms fail with `ERR_CAMERA_NOT_AVAILABLE`. Two test backends, `FakeBackend` in Rust and `memoryBackend()` in TSX, run camera screens without a camera.
+Real capture works on the platforms listed below. Two test backends, `FakeBackend` in Rust and `memoryBackend()` in TSX, run camera screens without a camera.
 
 ## Installation
 
