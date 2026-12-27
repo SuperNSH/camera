@@ -79,7 +79,9 @@ After `nsh add nsh-camera`, import the package. From a local checkout instead, a
 import { Camera } from "nsh-camera";
 import { memoryBackend } from "nsh-camera/memory";
 
-const camera = new Camera({ backend: memoryBackend() });
+const camera = new Camera({
+  backend: memoryBackend({ devices: [{ id: "back", name: "Back camera", position: "back" }] }),
+});
 const device = await camera.open("back");
 const photo = await device.capturePhoto({ resolution: { width: 1280, height: 720 } });
 ```

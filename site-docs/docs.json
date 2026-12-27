@@ -1,0 +1,104 @@
+{
+  "$schema": "https://supernsh.dev/schemas/site-docs.v1.json",
+  "slug": "camera",
+  "name": "nsh-camera",
+  "shortName": "Camera",
+  "tagline": "A camera API for Native Shell Rust and TSX apps, with test backends. No native capture backend is wired yet.",
+  "surface": "Rust + TSX",
+  "install": {
+    "tsx": "nsh add nsh-camera",
+    "rust": "cargo add nsh-camera"
+  },
+  "features": [
+    {
+      "title": "No real capture yet",
+      "body": "Every platform backend returns ERR_CAMERA_NOT_AVAILABLE. The API and error contract are what ships."
+    },
+    {
+      "title": "Scripted cameras",
+      "body": "FakeBackend in Rust and memoryBackend() in TSX script devices, permissions, photos, frames and failures."
+    },
+    {
+      "title": "One result per recording",
+      "body": "A recording session ends at the first stop or cancel. Later calls return ERR_CAMERA_ALREADY_RESOLVED."
+    },
+    {
+      "title": "Shared error codes",
+      "body": "Rust and TSX use the same 14 ERR_CAMERA_* codes."
+    },
+    {
+      "title": "Frame-by-frame preview",
+      "body": "A preview stream hands you one frame per next_frame or nextFrame call."
+    }
+  ],
+  "examples": [
+    {
+      "label": "TSX",
+      "file": "snippets/hero.tsx",
+      "displayFile": "src/screens/camera.tsx",
+      "lang": "typescript"
+    },
+    {
+      "label": "Rust",
+      "file": "snippets/hero.rs",
+      "displayFile": "src/camera.rs",
+      "lang": "rust"
+    }
+  ],
+  "groups": [
+    {
+      "label": "Getting Started",
+      "tab": "get-started",
+      "items": [
+        {
+          "slug": "overview",
+          "file": "overview.md",
+          "title": "Overview & Installation",
+          "lang": "both"
+        }
+      ]
+    },
+    {
+      "label": "Guides",
+      "tab": "guides",
+      "items": [
+        {
+          "slug": "guides/capture",
+          "file": "guides/capture.md",
+          "title": "Capture Workflow",
+          "lang": "both"
+        },
+        {
+          "slug": "guides/testing",
+          "file": "guides/testing.md",
+          "title": "Testing With Scripted Cameras",
+          "lang": "both"
+        }
+      ]
+    },
+    {
+      "label": "Examples",
+      "tab": "examples",
+      "items": [
+        {
+          "slug": "examples/basic",
+          "file": "examples/basic.md",
+          "title": "Basic Capture Screen",
+          "lang": "both"
+        }
+      ]
+    },
+    {
+      "label": "API Reference",
+      "tab": "api",
+      "items": [
+        {
+          "slug": "api/rust-and-tsx",
+          "file": "api/rust-and-tsx.md",
+          "title": "Rust & TSX API",
+          "lang": "both"
+        }
+      ]
+    }
+  ]
+}
