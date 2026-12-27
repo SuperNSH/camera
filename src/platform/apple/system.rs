@@ -11,17 +11,23 @@ use objc2::{
     rc::Retained,
     runtime::{AnyObject, Bool, NSObject, NSObjectProtocol, ProtocolObject},
 };
+#[cfg(target_os = "macos")]
+use objc2_av_foundation::AVCaptureDeviceTypeExternal;
 use objc2_av_foundation::{
     AVAuthorizationStatus, AVCaptureAudioDataOutput, AVCaptureAudioDataOutputSampleBufferDelegate,
     AVCaptureConnection, AVCaptureDevice, AVCaptureDeviceDiscoverySession, AVCaptureDeviceFormat,
-    AVCaptureDeviceInput, AVCaptureDevicePosition, AVCaptureDeviceTypeBuiltInWideAngleCamera,
-    AVCaptureDeviceWasDisconnectedNotification, AVCaptureOutput, AVCapturePhoto,
-    AVCapturePhotoCaptureDelegate, AVCapturePhotoOutput, AVCapturePhotoSettings,
-    AVCaptureResolvedPhotoSettings, AVCaptureSession,
+    AVCaptureDeviceInput, AVCaptureDevicePosition, AVCaptureDeviceType,
+    AVCaptureDeviceTypeBuiltInWideAngleCamera, AVCaptureDeviceWasDisconnectedNotification,
+    AVCaptureOutput, AVCapturePhoto, AVCapturePhotoCaptureDelegate, AVCapturePhotoOutput,
+    AVCapturePhotoSettings, AVCaptureResolvedPhotoSettings, AVCaptureSession,
     AVCaptureSessionInterruptionEndedNotification, AVCaptureSessionRuntimeErrorNotification,
     AVCaptureSessionWasInterruptedNotification, AVCaptureVideoDataOutput,
     AVCaptureVideoDataOutputSampleBufferDelegate, AVError, AVMediaType, AVMediaTypeAudio,
     AVMediaTypeVideo, AVVideoCodecKey, AVVideoCodecTypeHEVC, AVVideoCodecTypeJPEG,
+};
+#[cfg(target_os = "ios")]
+use objc2_av_foundation::{
+    AVCaptureDeviceTypeBuiltInTelephotoCamera, AVCaptureDeviceTypeBuiltInUltraWideCamera,
 };
 use objc2_core_foundation::CFString;
 use objc2_core_media::{
@@ -390,23 +396,43 @@ fn ask(media: Result<&AVMediaType, LinkFailure>, usage: &str) -> LinkPermission 
     }
 }
 
-fn discover(media: &AVMediaType) -> Retained<NSArray<AVCaptureDevice>> {
-    // why: these device types are newer than the oldest system NSH runs on, so no symbol is linked.
-    let external = NSString::from_str("AVCaptureDeviceTypeExternal");
-    let continuity = NSString::from_str("AVCaptureDeviceTypeContinuityCamera");
-    let ultra_wide = NSString::from_str("AVCaptureDeviceTypeBuiltInUltraWideCamera");
-    let telephoto = NSString::from_str("AVCaptureDeviceTypeBuiltInTelephotoCamera");
-    // SAFETY: a constant string exported by AVFoundation.
-    let wide = unsafe { AVCaptureDeviceTypeBuiltInWideAngleCamera };
-    let types = if TURNS {
-        NSArray::from_slice(&[wide, &*ultra_wide, &*telephoto, &*external])
-    } else {
-        NSArray::from_slice(&[wide, &*external, &*continuity])
+#[cfg(any(test, target_os = "ios"))]
+const EXTERNAL: &str = "AVCaptureDeviceTypeExternal";
+
+#[cfg(target_os = "macos")]
+fn device_types() -> Retained<NSArray<AVCaptureDeviceType>> {
+    // why: an iPhone used as a Mac camera is listed under these without an extra Info.plist key.
+    // SAFETY: constant strings exported by AVFoundation on every macOS NSH runs on.
+    let types = unsafe {
+        [
+            AVCaptureDeviceTypeBuiltInWideAngleCamera,
+            AVCaptureDeviceTypeExternal,
+        ]
     };
+    NSArray::from_slice(&types)
+}
+
+#[cfg(target_os = "ios")]
+fn device_types() -> Retained<NSArray<AVCaptureDeviceType>> {
+    // why: the external type is newer than iOS 15, so it is named by value and links no symbol.
+    let external = NSString::from_str(EXTERNAL);
+    // SAFETY: constant strings exported by AVFoundation on every iOS NSH runs on.
+    let types = unsafe {
+        [
+            AVCaptureDeviceTypeBuiltInWideAngleCamera,
+            AVCaptureDeviceTypeBuiltInUltraWideCamera,
+            AVCaptureDeviceTypeBuiltInTelephotoCamera,
+            &*external,
+        ]
+    };
+    NSArray::from_slice(&types)
+}
+
+fn discover(media: &AVMediaType) -> Retained<NSArray<AVCaptureDevice>> {
     // SAFETY: the device types are AVFoundation's own names.
     unsafe {
         AVCaptureDeviceDiscoverySession::discoverySessionWithDeviceTypes_mediaType_position(
-            &types,
+            &device_types(),
             Some(media),
             AVCaptureDevicePosition::Unspecified,
         )
@@ -1201,6 +1227,14 @@ mod tests {
         let data = rgba(&buffer).expect("a BGRA buffer converts");
         assert_eq!(data.len(), 6 * 2 * 4);
         assert_eq!(&data[6 * 4..6 * 4 + 4], &[3, 2, 1, 4]);
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn the_external_camera_type_is_named_as_the_system_names_it() {
+        // SAFETY: a constant string exported by AVFoundation.
+        let system = unsafe { AVCaptureDeviceTypeExternal };
+        assert_eq!(system.to_string(), EXTERNAL);
     }
 
     #[test]
