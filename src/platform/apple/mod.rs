@@ -1,7 +1,19 @@
+#[cfg(any(test, target_os = "macos", target_os = "ios"))]
+mod pixels;
+#[cfg(target_os = "ios")]
+mod rotation;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+mod system;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+mod writer;
+
 use std::sync::Arc;
 
 #[cfg(test)]
 use std::sync::{Mutex, MutexGuard, PoisonError};
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub use system::SystemLink;
 
 use crate::{
     backend::{Backend, DeviceBackend, PreviewBackend, RecordingBackend},
@@ -13,14 +25,19 @@ use crate::{
 };
 
 pub trait AvFoundationLink: Send + Sync {
+    fn for_device(self: &Arc<Self>) -> Arc<Self> {
+        Arc::clone(self)
+    }
     fn permission_probe(&self) -> LinkPermission;
     fn request_permission(&self) -> LinkPermission;
     fn mic_permission_probe(&self) -> LinkPermission;
+    fn request_mic_permission(&self) -> LinkPermission;
     fn device_list(&self) -> Result<Vec<CameraInfo>, LinkFailure>;
     fn open_device(&self, id: &CameraId) -> Result<(), LinkFailure>;
     fn capture_photo(&self, options: &PhotoOptions) -> Result<Photo, LinkFailure>;
     fn start_preview(&self) -> Result<(), LinkFailure>;
     fn next_frame(&self) -> Result<Frame, LinkFailure>;
+    fn stop_preview(&self) -> Result<(), LinkFailure>;
     fn start_recording(&self, options: &RecordingOptions) -> Result<(), LinkFailure>;
     fn recording_orientation(&self) -> Orientation;
     fn stop_recording(&self) -> Result<Recording, LinkFailure>;
@@ -30,6 +47,7 @@ pub trait AvFoundationLink: Send + Sync {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LinkPermission {
+    NotDetermined,
     Granted,
     DeclinedOnce,
     DeclinedPermanently,
@@ -42,10 +60,31 @@ pub enum LinkFailure {
     Busy,
     Missing,
     AudioPermission,
+    Permission,
+    Restricted,
     Format,
     Orientation,
     Interrupted,
+    Closed,
+    Failed(i64),
     Unavailable,
+}
+
+fn coded(failure: LinkFailure) -> CameraError {
+    CameraError::new(match failure {
+        LinkFailure::Busy => ErrorKind::DeviceBusy,
+        LinkFailure::Missing | LinkFailure::Unavailable => ErrorKind::NotAvailable,
+        LinkFailure::AudioPermission => ErrorKind::MicPermissionDenied,
+        LinkFailure::Permission => ErrorKind::PermissionDenied,
+        LinkFailure::Restricted => ErrorKind::PermissionRestricted,
+        LinkFailure::Format => ErrorKind::FormatUnsupported,
+        LinkFailure::Orientation => ErrorKind::OrientationUnsupported,
+        LinkFailure::Interrupted => ErrorKind::Interrupted,
+        LinkFailure::Closed => ErrorKind::AlreadyResolved,
+        LinkFailure::Failed(status) => {
+            return CameraError::new(ErrorKind::Backend).with_status(status);
+        }
+    })
 }
 
 pub struct NullLink;
@@ -60,6 +99,10 @@ impl AvFoundationLink for NullLink {
     }
 
     fn mic_permission_probe(&self) -> LinkPermission {
+        LinkPermission::Unavailable
+    }
+
+    fn request_mic_permission(&self) -> LinkPermission {
         LinkPermission::Unavailable
     }
 
@@ -80,6 +123,10 @@ impl AvFoundationLink for NullLink {
     }
 
     fn next_frame(&self) -> Result<Frame, LinkFailure> {
+        Err(LinkFailure::Unavailable)
+    }
+
+    fn stop_preview(&self) -> Result<(), LinkFailure> {
         Err(LinkFailure::Unavailable)
     }
 
@@ -114,6 +161,8 @@ struct ScriptedState {
     permission_probe: LinkPermission,
     request_permission: LinkPermission,
     mic_permission: LinkPermission,
+    requested_mic_permission: LinkPermission,
+    stopped_previews: u32,
     device_list: Result<Vec<CameraInfo>, LinkFailure>,
     open_device: Result<(), LinkFailure>,
     capture_photo: Option<Result<Photo, LinkFailure>>,
@@ -133,6 +182,8 @@ impl ScriptedState {
             permission_probe: LinkPermission::Unavailable,
             request_permission: LinkPermission::Unavailable,
             mic_permission: LinkPermission::Unavailable,
+            requested_mic_permission: LinkPermission::Unavailable,
+            stopped_previews: 0,
             device_list: Err(LinkFailure::Unavailable),
             open_device: Err(LinkFailure::Unavailable),
             capture_photo: None,
@@ -176,6 +227,18 @@ impl ScriptedLink {
 
     pub fn set_mic_permission(&self, permission: LinkPermission) {
         self.lock().mic_permission = permission;
+    }
+
+    pub fn set_requested_mic_permission(&self, permission: LinkPermission) {
+        self.lock().requested_mic_permission = permission;
+    }
+
+    pub fn stopped_previews(&self) -> u32 {
+        self.lock().stopped_previews
+    }
+
+    pub fn set_start_preview(&self) {
+        self.lock().start_preview = Ok(());
     }
 
     pub fn set_device_list(&self, devices: Vec<CameraInfo>) {
@@ -247,6 +310,15 @@ impl AvFoundationLink for ScriptedLink {
 
     fn mic_permission_probe(&self) -> LinkPermission {
         self.lock().mic_permission
+    }
+
+    fn request_mic_permission(&self) -> LinkPermission {
+        self.lock().requested_mic_permission
+    }
+
+    fn stop_preview(&self) -> Result<(), LinkFailure> {
+        self.lock().stopped_previews += 1;
+        Ok(())
     }
 
     fn device_list(&self) -> Result<Vec<CameraInfo>, LinkFailure> {
@@ -323,9 +395,17 @@ impl<L: AvFoundationLink> AppleBackend<L> {
     }
 }
 
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+impl AppleBackend<SystemLink> {
+    pub fn system() -> Self {
+        Self::with_link(Arc::new(SystemLink::new()))
+    }
+}
+
 impl<L: AvFoundationLink + 'static> Backend for AppleBackend<L> {
     fn permission(&self) -> Result<PermissionState, CameraError> {
         match self.link.permission_probe() {
+            LinkPermission::NotDetermined => Ok(PermissionState::NotDetermined),
             LinkPermission::Granted => Ok(PermissionState::Granted),
             LinkPermission::DeclinedOnce
             | LinkPermission::DeclinedPermanently
@@ -336,6 +416,7 @@ impl<L: AvFoundationLink + 'static> Backend for AppleBackend<L> {
 
     fn request_permission(&self) -> Result<PermissionState, CameraError> {
         match self.link.request_permission() {
+            LinkPermission::NotDetermined => Ok(PermissionState::NotDetermined),
             LinkPermission::Granted => Ok(PermissionState::Granted),
             LinkPermission::DeclinedOnce => Err(CameraError::new(ErrorKind::PermissionDenied)),
             LinkPermission::DeclinedPermanently => {
@@ -347,27 +428,13 @@ impl<L: AvFoundationLink + 'static> Backend for AppleBackend<L> {
     }
 
     fn devices(&self) -> Result<Vec<CameraInfo>, CameraError> {
-        match self.link.device_list() {
-            Ok(list) => Ok(list),
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link.device_list().map_err(coded)
     }
 
     fn open_device(&self, id: &CameraId) -> Result<Box<dyn DeviceBackend>, CameraError> {
-        match self.link.open_device(id) {
-            Ok(()) => Ok(Box::new(AppleDevice {
-                link: Arc::clone(&self.link),
-            })),
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        let link = self.link.for_device();
+        link.open_device(id).map_err(coded)?;
+        Ok(Box::new(AppleDevice { link }))
     }
 }
 
@@ -377,27 +444,14 @@ pub struct AppleDevice<L: AvFoundationLink> {
 
 impl<L: AvFoundationLink + 'static> DeviceBackend for AppleDevice<L> {
     fn capture_photo(&self, options: &PhotoOptions) -> Result<Photo, CameraError> {
-        match self.link.capture_photo(options) {
-            Ok(photo) => Ok(photo),
-            Err(LinkFailure::Format) => Err(CameraError::new(ErrorKind::FormatUnsupported)),
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link.capture_photo(options).map_err(coded)
     }
 
     fn start_preview(&self) -> Result<Box<dyn PreviewBackend>, CameraError> {
-        match self.link.start_preview() {
-            Ok(()) => Ok(Box::new(ApplePreview {
-                link: Arc::clone(&self.link),
-            })),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link.start_preview().map_err(coded)?;
+        Ok(Box::new(ApplePreview {
+            link: Arc::clone(&self.link),
+        }))
     }
 
     fn start_recording(
@@ -405,9 +459,14 @@ impl<L: AvFoundationLink + 'static> DeviceBackend for AppleDevice<L> {
         options: &RecordingOptions,
     ) -> Result<Box<dyn RecordingBackend>, CameraError> {
         if options.audio {
-            match self.link.mic_permission_probe() {
+            let mut microphone = self.link.mic_permission_probe();
+            if microphone == LinkPermission::NotDetermined {
+                microphone = self.link.request_mic_permission();
+            }
+            match microphone {
                 LinkPermission::Granted => {}
-                LinkPermission::DeclinedOnce
+                LinkPermission::NotDetermined
+                | LinkPermission::DeclinedOnce
                 | LinkPermission::DeclinedPermanently
                 | LinkPermission::Restricted => {
                     return Err(CameraError::new(ErrorKind::MicPermissionDenied));
@@ -417,34 +476,14 @@ impl<L: AvFoundationLink + 'static> DeviceBackend for AppleDevice<L> {
                 }
             }
         }
-        match self.link.start_recording(options) {
-            Ok(()) => Ok(Box::new(AppleRecording {
-                link: Arc::clone(&self.link),
-            })),
-            Err(LinkFailure::AudioPermission) => {
-                Err(CameraError::new(ErrorKind::MicPermissionDenied))
-            }
-            Err(LinkFailure::Format) => Err(CameraError::new(ErrorKind::FormatUnsupported)),
-            Err(LinkFailure::Orientation) => {
-                Err(CameraError::new(ErrorKind::OrientationUnsupported))
-            }
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link.start_recording(options).map_err(coded)?;
+        Ok(Box::new(AppleRecording {
+            link: Arc::clone(&self.link),
+        }))
     }
 
     fn close(&self) -> Result<(), CameraError> {
-        match self.link.close_device() {
-            Ok(()) => Ok(()),
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link.close_device().map_err(coded)
     }
 }
 
@@ -454,17 +493,11 @@ pub struct ApplePreview<L: AvFoundationLink> {
 
 impl<L: AvFoundationLink> PreviewBackend for ApplePreview<L> {
     fn next_frame(&self) -> Result<Frame, CameraError> {
-        match self.link.next_frame() {
-            Ok(frame) => Ok(frame),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link.next_frame().map_err(coded)
     }
 
     fn close(&self) -> Result<(), CameraError> {
-        Ok(())
+        self.link.stop_preview().map_err(coded)
     }
 }
 
@@ -478,26 +511,17 @@ impl<L: AvFoundationLink> RecordingBackend for AppleRecording<L> {
     }
 
     fn stop(&self) -> Result<Recording, CameraError> {
-        match self.link.stop_recording() {
-            Ok(recording) => Ok(recording),
-            Err(LinkFailure::Interrupted) => Err(CameraError::new(ErrorKind::Interrupted)),
-            Err(LinkFailure::Unavailable) => Err(CameraError::new(ErrorKind::NotAvailable)),
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link.stop_recording().map_err(coded)
     }
 
     fn cancel(&self) -> Result<(), CameraError> {
-        match self.link.cancel_recording() {
-            Ok(()) => Ok(()),
-            Err(LinkFailure::Unavailable) => Err(CameraError::new(ErrorKind::NotAvailable)),
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link.cancel_recording().map_err(coded)
     }
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub(crate) fn default_backend() -> Arc<dyn Backend> {
-    Arc::new(AppleBackend::new())
+    Arc::new(AppleBackend::system())
 }
 
 #[cfg(test)]
@@ -804,5 +828,80 @@ mod tests {
         };
         let err = device.capture_photo(&valid).expect_err("format refused");
         assert_eq!(err.kind(), ErrorKind::FormatUnsupported);
+    }
+
+    #[test]
+    fn an_unasked_permission_is_reported_not_determined() {
+        let link = Arc::new(ScriptedLink::new());
+        link.set_permission_probe(LinkPermission::NotDetermined);
+        link.set_request_permission(LinkPermission::NotDetermined);
+        let camera = camera_over(&link);
+        assert_eq!(camera.permission(), Ok(PermissionState::NotDetermined));
+        assert_eq!(
+            camera.request_permission(),
+            Ok(PermissionState::NotDetermined)
+        );
+    }
+
+    #[test]
+    fn an_unasked_microphone_is_asked_before_recording_with_audio() {
+        let cases = [
+            (LinkPermission::Granted, ErrorKind::FormatUnsupported),
+            (LinkPermission::DeclinedOnce, ErrorKind::MicPermissionDenied),
+            (
+                LinkPermission::NotDetermined,
+                ErrorKind::MicPermissionDenied,
+            ),
+        ];
+        for (answer, expected) in cases {
+            let link = Arc::new(ScriptedLink::new());
+            link.set_open_device();
+            link.set_mic_permission(LinkPermission::NotDetermined);
+            link.set_requested_mic_permission(answer);
+            link.fail_start_recording(LinkFailure::Format);
+            let camera = camera_over(&link);
+            let device = camera.open(&back_camera_id()).expect("device opens");
+            let err = device
+                .start_recording(&recording_options(true, None))
+                .err()
+                .expect("nothing records");
+            assert_eq!(err.kind(), expected);
+        }
+    }
+
+    #[test]
+    fn every_link_failure_has_one_code() {
+        let cases = [
+            (LinkFailure::Busy, ErrorKind::DeviceBusy),
+            (LinkFailure::Missing, ErrorKind::NotAvailable),
+            (LinkFailure::Unavailable, ErrorKind::NotAvailable),
+            (LinkFailure::AudioPermission, ErrorKind::MicPermissionDenied),
+            (LinkFailure::Permission, ErrorKind::PermissionDenied),
+            (LinkFailure::Restricted, ErrorKind::PermissionRestricted),
+            (LinkFailure::Format, ErrorKind::FormatUnsupported),
+            (LinkFailure::Orientation, ErrorKind::OrientationUnsupported),
+            (LinkFailure::Interrupted, ErrorKind::Interrupted),
+            (LinkFailure::Closed, ErrorKind::AlreadyResolved),
+            (LinkFailure::Failed(-11800), ErrorKind::Backend),
+        ];
+        for (failure, kind) in cases {
+            assert_eq!(coded(failure).kind(), kind);
+        }
+        assert_eq!(coded(LinkFailure::Failed(-11800)).status(), Some(-11800));
+    }
+
+    #[test]
+    fn a_preview_stops_its_link_once_when_closed_or_dropped() {
+        let link = Arc::new(ScriptedLink::new());
+        link.set_open_device();
+        link.set_start_preview();
+        let camera = camera_over(&link);
+        let device = camera.open(&back_camera_id()).expect("device opens");
+        let preview = device.start_preview().expect("preview starts");
+        preview.close().expect("preview closes");
+        drop(preview);
+        assert_eq!(link.stopped_previews(), 1);
+        drop(device.start_preview().expect("preview starts"));
+        assert_eq!(link.stopped_previews(), 2);
     }
 }

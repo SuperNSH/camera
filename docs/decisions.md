@@ -22,7 +22,7 @@ CI run 47923602251 ran this code and its tests (`native.rs` unit tests, `tests/r
 
 ## Rust calls are synchronous; TypeScript wraps them in Promises
 
-The Rust API is synchronous. A call may block while the platform works, always with a bounded wait, and then returns an answer, a coded error or a cancel. TypeScript wraps the same calls in Promises. The native binding runs each blocking call on its own thread, so the UI thread never waits for the camera.
+The Rust API is synchronous. A call may block while the platform works, always with a bounded wait, and then returns an answer, a coded error or a cancel. TypeScript wraps the same calls in Promises. The native binding runs each blocking call on NSH's blocking threads, so the engine thread never waits for the camera.
 
 `request_permission()` waits up to 60 seconds for the user's answer on a worker thread. On the main thread it cannot wait, because the prompt needs that thread: it shows the prompt and returns `NotDetermined` at once.
 

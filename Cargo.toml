@@ -35,7 +35,86 @@ path = "src/lib.rs"
 
 [dependencies]
 nsh-core = "0.11.1"
-tokio = { version = "1.54.1", default-features = false, features = ["sync"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = { version = "0.6", features = ["std"] }
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "AVAssetWriter",
+    "AVAssetWriterInput",
+    "AVCaptureAudioDataOutput",
+    "AVCaptureDevice",
+    "AVCaptureInput",
+    "AVCaptureOutputBase",
+    "AVCapturePhotoOutput",
+    "AVCaptureSession",
+    "AVCaptureVideoDataOutput",
+    "AVError",
+    "AVMediaFormat",
+    "AVVideoSettings",
+    "block2",
+    "dispatch2",
+    "objc2-core-media",
+] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CFBase",
+    "CFString",
+    "objc2",
+] }
+objc2-core-media = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CMFormatDescription",
+    "CMSampleBuffer",
+    "CMTime",
+    "objc2",
+    "objc2-core-video",
+] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CVBase",
+    "CVBuffer",
+    "CVImageBuffer",
+    "CVPixelBuffer",
+    "CVReturn",
+    "objc2",
+] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSBundle",
+    "NSData",
+    "NSDictionary",
+    "NSEnumerator",
+    "NSError",
+    "NSNotification",
+    "NSObject",
+    "NSOperation",
+    "NSString",
+    "NSURL",
+    "NSValue",
+    "block2",
+] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "UIDevice",
+    "UIOrientation",
+] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-core-audio-types = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CoreAudioBaseTypes",
+    "objc2",
+] }
+objc2-core-media = { version = "0.3.2", default-features = false, features = [
+    "CMBlockBuffer",
+    "objc2-core-audio-types",
+] }
 
 [dev-dependencies]
 tokio = { version = "1.54.1", default-features = false, features = ["rt"] }

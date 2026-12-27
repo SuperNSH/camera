@@ -4,8 +4,6 @@ use std::{
 };
 
 use nsh_core::prelude::*;
-#[cfg(not(target_arch = "wasm32"))]
-use tokio::sync::oneshot;
 
 use crate::{
     Camera, CameraDevice, CameraError, CameraId, CameraInfo, CameraPosition, ErrorKind, Frame,
@@ -261,14 +259,7 @@ impl Default for NativeCamera {
 async fn off_thread<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, CameraError> + Send + 'static,
 ) -> Result<T, JsError> {
-    let (sender, receiver) = oneshot::channel();
-    std::thread::Builder::new()
-        .name("nsh-camera".to_owned())
-        .spawn(move || {
-            let _ = sender.send(work());
-        })
-        .map_err(|_| into_js(CameraError::new(ErrorKind::Backend)))?;
-    receiver
+    blocking(work)
         .await
         .unwrap_or_else(|_| Err(CameraError::new(ErrorKind::Backend)))
         .map_err(into_js)
