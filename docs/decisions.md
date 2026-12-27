@@ -8,15 +8,26 @@ The crate package lives at the root: `Cargo.toml`, `src/`, `tests/`, `tsx/` and 
 
 Consequence: two test suites, one per side, and CI gates both. Every rule in `docs/goals.md` is proven twice, once in Rust and once in TypeScript.
 
-## The crate depends on nsh-core only
+## The crate depends on nsh-core and each platform's own bindings
 
-One dependency, `nsh-core = "0.11.1"`, for the TSX binding below: no `nokhwa`, no `objc2`, no JNI. `docs/brief.md`'s rule is that a version is checked on the registry before it is pinned, and a native backend built on unverified dependencies would be unwritable.
+`nsh-core = "0.11.1"` for the TSX binding below. Platform crates are target dependencies, so a build only compiles its own. Apple uses the `objc2` family and `block2` and `dispatch2`, the same bindings the sibling microphone crate uses, under MIT or Apache-2.0 compatible licences.
 
-Consequence: `src/platform/` holds link-layer seams, one per platform, and every unwired link resolves `ERR_CAMERA_NOT_AVAILABLE` everywhere. The whole contract — exactly-once, the 14 codes, the edge cases — ships testable through the fake backend, and a native backend later drops in behind its seam without changing a rule.
+`src/platform/` holds one link-layer seam per platform, so the scripted tests run on every host. `new()` on a platform backend is unwired and answers `ERR_CAMERA_NOT_AVAILABLE`; `default_backend()` picks the wired one for the target.
 
-## The native TSX binding is wired, over an unwired crate
+## Apple captures with one AVFoundation session per open device
 
-`native.rs` exposes `#[native_module("nsh-camera/native")]` with a `NativeCamera` `#[class]`, on the plain-value rule of the qr-code crate: plain arguments, plain results, rejections that carry a `code`. The earlier note deferred it because devices, previews and recordings are handles and frames are bytes; with `nsh-core` 0.8.1 in hand the design is: the class keeps open devices, previews and recordings in a handle table, TSX holds the numbers, and bytes cross as `Vec<u8>` / `Uint8Array`. A closed handle stays in the table, so a second call is `ERR_CAMERA_ALREADY_RESOLVED` from the device and not an unknown handle. `tsx/rust.ts` is `rustBackend()` over it, `nsh.json` exports `nsh-camera/rust`, and `asCameraError` reads the `code` a native rejection carries. Because every platform link is still unwired, the crate answers `ERR_CAMERA_NOT_AVAILABLE` through it on every target; `examples/tsx-app/tests/rust.test.tsx` checks that code survives the crossing. TypeScript's `RecordingSession.orientation()` is synchronous and the crate's answer is not, so `rustBackend()` returns the last orientation the crate reported and refreshes it in the background: it can lag one call behind a turn.
+`AVCaptureVideoDataOutput` gives the preview frames, `AVCapturePhotoOutput` the photos, and `AVAssetWriter` writes the recording from the same frames. `AVCaptureMovieFileOutput` is not used, so preview and recording share one video output. The writer's temporary file is deleted when the recording is stopped, cancelled or dropped.
+
+- A camera already open in this process is `ERR_CAMERA_DEVICE_BUSY` for a second open.
+- A recording adds the microphone only while it runs.
+- While recording, a photo at another resolution is `ERR_CAMERA_FORMAT_UNSUPPORTED`, because changing the format would end the movie.
+- On iOS the video is rotated to match the way the device is held. A recording keeps its starting orientation; `orientation()` reports the current one. The older `videoOrientation` calls are used because NSH runs on iOS 15.
+- A Mac camera does not turn. It reports `landscape-left`, and no other orientation can be locked.
+- Newer camera types are named by their string values, so the app still starts on the oldest supported systems.
+
+## The native TSX binding is wired
+
+`native.rs` exposes `#[native_module("nsh-camera/native")]` with a `NativeCamera` `#[class]`, on the plain-value rule of the qr-code crate: plain arguments, plain results, rejections that carry a `code`. The earlier note deferred it because devices, previews and recordings are handles and frames are bytes; with `nsh-core` 0.8.1 in hand the design is: the class keeps open devices, previews and recordings in a handle table, TSX holds the numbers, and bytes cross as `Vec<u8>` / `Uint8Array`. A closed handle stays in the table, so a second call is `ERR_CAMERA_ALREADY_RESOLVED` from the device and not an unknown handle. `tsx/rust.ts` is `rustBackend()` over it, `nsh.json` exports `nsh-camera/rust`, and `asCameraError` reads the `code` a native rejection carries. `examples/tsx-app/tests/rust.test.tsx` checks that codes survive the crossing. TypeScript's `RecordingSession.orientation()` is synchronous and the crate's answer is not, so `rustBackend()` returns the last orientation the crate reported and refreshes it in the background: it can lag one call behind a turn.
 
 CI run 47923602251 ran this code and its tests (`native.rs` unit tests, `tests/rust.test.tsx`, the two `asCameraError` tests in `errors.test.tsx`); the `rust` and `typescript` jobs passed.
 
@@ -64,7 +75,7 @@ The running session resolves at the first of `stop()` or `cancel()`. A later `st
 
 ## Versions
 
-Nothing external is pinned this release. The nokhwa, CameraX and AVFoundation wrappers stay unpinned until checked on the registry, as `docs/brief.md` requires; versions and licences are unverified until then.
+Each platform's crates are checked on the registry before they are pinned, as `docs/brief.md` requires. Apple: `objc2` 0.6 with the 0.3 framework crates.
 
 The NSH relationship is settled, per `.refs/nsh`: TSX apps import `"nsh"` (`mount`, `signal`, `Text`, `View`) and `"nsh/test"` (`test`, `expect`), and this package follows biometrics' consumption pattern. CI installs NSH with the same installer biometrics uses, at 0.10.1 (0.10.0 earlier on 2026-12-18; 0.9.0 since 2026-12-09; 0.8.1 since the unified layout migration on 2026-12-08; 0.8.0 before).
 

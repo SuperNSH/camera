@@ -1,13 +1,13 @@
 ---
 title: Overview & Installation
-summary: A camera API for Native Shell apps in Rust and TSX. No native capture backend is wired yet.
+summary: A camera API for Native Shell apps in Rust and TSX. Real capture works on macOS and iOS; other platforms are not wired yet.
 ---
 
 ## What it is
 
 `nsh-camera` gives Native Shell apps one API for listing cameras, taking photos, recording video and reading preview frames, in Rust and TSX. It is a supernsh library.
 
-**It cannot open a real camera yet.** Every platform backend is an empty seam, so real calls fail with `ERR_CAMERA_NOT_AVAILABLE`. What works today is the API, the error codes, and the two test backends: `FakeBackend` in Rust and `memoryBackend()` in TSX. Use it to build and test your camera screens before capture lands.
+**Real capture is new.** macOS and iOS use AVFoundation. It builds and passes tests in CI, and has not been tried on a real device. Other platforms fail with `ERR_CAMERA_NOT_AVAILABLE`. Two test backends, `FakeBackend` in Rust and `memoryBackend()` in TSX, run camera screens without a camera.
 
 ## Installation
 
@@ -69,20 +69,21 @@ pub fn take_photo() -> Result<Photo, CameraError> {
 
 ## Platform support
 
-| Platform | Planned backend | Today |
+| Platform | Backend | Today |
 |---|---|---|
-| macOS, iOS | AVFoundation | Not wired: `ERR_CAMERA_NOT_AVAILABLE` |
+| macOS, iOS | AVFoundation | Builds and passes tests in CI. Not yet tried on a real device |
 | Android | CameraX | Not wired: `ERR_CAMERA_NOT_AVAILABLE` |
-| Windows, Linux | nokhwa | Not wired: `ERR_CAMERA_NOT_AVAILABLE` |
+| Windows | nokhwa | Not wired: `ERR_CAMERA_NOT_AVAILABLE` |
+| Linux | nokhwa | Not wired: `ERR_CAMERA_NOT_AVAILABLE` |
 | Web | none | Out of scope |
 
 `memoryBackend()` is plain TypeScript and `FakeBackend` is plain Rust, so both run without a camera.
 
 ## Limits
 
-- `new Camera()` in TSX and `Camera::new()` in Rust use a backend that only returns `ERR_CAMERA_NOT_AVAILABLE`.
-- `rustBackend()` from `nsh-camera/rust` reaches the Rust crate, so it fails the same way.
-- There is no preview view. Preview is a stream you read one frame at a time.
+- `new Camera()` in TSX has no backend and only returns `ERR_CAMERA_NOT_AVAILABLE`. Pass `rustBackend()` from `nsh-camera/rust` to reach the platform camera.
+- `Camera::new()` in Rust uses the platform camera. Its calls can block, so run them off the UI thread.
+- There is no preview view. Preview is a stream you read one frame at a time, as tightly packed RGBA8.
 - Recordings are returned as bytes in memory, not as files.
 
 ## Next

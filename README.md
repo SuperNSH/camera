@@ -10,7 +10,7 @@ What it does:
 - Reports permissions and failures with stable codes such as `ERR_CAMERA_PERMISSION_DENIED` or `ERR_CAMERA_ALREADY_RESOLVED`.
 - Exposes `#[native_module("nsh-camera/native")]` with `rustBackend()`, and a `memoryBackend()` for tests and demos.
 
-No native capture backend is wired in this release. Every platform seam resolves `ERR_CAMERA_NOT_AVAILABLE`, so the API, the error contract and the fake and memory backends are what the crate ships. `docs/parity.md` lists every reference API and its status; `docs/decisions.md` records why each choice was made.
+macOS and iOS capture through AVFoundation. The other native platforms are not wired yet and answer `ERR_CAMERA_NOT_AVAILABLE`. The web has no backend. `docs/parity.md` lists every reference API and its status; `docs/decisions.md` records why each choice was made.
 
 ## Install
 
@@ -26,7 +26,7 @@ The TSX imports are `nsh-camera`, `nsh-camera/rust` and `nsh-camera/memory`.
 
 ## Try the demo
 
-The demo in `examples/demo` drives the camera API through the memory backend: capture a photo, start a recording and stop it. It also asks the native backend for permission and shows the coded answer, which is `ERR_CAMERA_NOT_AVAILABLE` until a platform seam is wired. Open it on the web at https://supernsh.github.io/camera/, or download a build of the latest `master`:
+The demo in `examples/demo` captures a photo, reads a preview frame and records. It starts on the simulated memory backend and can switch to the platform's real camera. Open it on the web at https://supernsh.github.io/camera/, or download a build of the latest `master`:
 
 | Platform | Download |
 |---|---|
@@ -52,16 +52,21 @@ nsh-camera = "0.5"
 ```
 
 ```rust
-use nsh_camera::{Camera, CameraId, PhotoOptions};
+use nsh_camera::{Camera, CameraError, ErrorKind, PhotoOptions};
 
-fn capture(camera: &Camera) -> Result<Vec<u8>, nsh_camera::CameraError> {
-    let device = camera.open(&CameraId("back".to_owned()))?;
+fn capture(camera: &Camera) -> Result<Vec<u8>, CameraError> {
+    camera.request_permission()?;
+    let devices = camera.devices()?;
+    let first = devices
+        .first()
+        .ok_or_else(|| CameraError::new(ErrorKind::NotAvailable))?;
+    let device = camera.open(&first.id)?;
     let photo = device.capture_photo(&PhotoOptions::default())?;
     Ok(photo.data)
 }
 ```
 
-`Camera::new()` uses the default backend, which is not wired yet; the platform seams are in `src/platform/`. The `FakeBackend` in `nsh_camera` scripts a camera for tests, and `examples/rust-app` is a complete app with a headless test.
+`Camera::new()` uses the platform's backend from `src/platform/`. Its calls can block, so run them off the UI thread. The `FakeBackend` in `nsh_camera` scripts a camera for tests, and `examples/rust-app` is a complete app with a headless test.
 
 ## Install and use it in TSX
 
@@ -86,7 +91,7 @@ const device = await camera.open("back");
 const photo = await device.capturePhoto({ resolution: { width: 1280, height: 720 } });
 ```
 
-Use `rustBackend()` from `nsh-camera/rust` to reach the crate through its native module; in this release every call there resolves `ERR_CAMERA_NOT_AVAILABLE`.
+Use `rustBackend()` from `nsh-camera/rust` to reach the platform camera through the crate's native module.
 
 `examples/demo` is the demo app, `examples/tsx-app` holds the TSX example and `nsh test` suite, and `examples/rust-app` holds the Rust example and headless test.
 
@@ -94,16 +99,26 @@ Use `rustBackend()` from `nsh-camera/rust` to reach the crate through its native
 
 | Platform | Backend | Status |
 |---|---|---|
-| macOS and iOS | AVFoundation seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
+| macOS and iOS | AVFoundation | Builds and passes tests in CI. Not yet tried on a real device |
 | Android | CameraX seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
-| Windows and Linux | nokhwa seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
+| Windows | nokhwa seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
+| Linux | nokhwa seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
 | Web | none | Out of scope |
 
-The seams compile for every target, so the API and the error contract are checked everywhere. Real capture is not.
+Every platform compiles the API and the error contract. A platform without a backend answers `ERR_CAMERA_NOT_AVAILABLE`.
+
+### macOS and iOS
+
+- Needs macOS 14 or iOS 15, the oldest systems NSH runs on.
+- The crate adds the camera and microphone usage descriptions, and the macOS camera and microphone entitlements, to the apps that depend on it.
+- `requestPermission()` shows the system prompt and waits up to 60 seconds. Called on the main thread from Rust, it shows the prompt and returns `NotDetermined` at once.
+- Photos are JPEG, or HEIF where the camera offers it. Recordings are H.264 MP4, with AAC when audio is on.
+- On iOS, photos, frames and recordings follow the way the device is held. A recording keeps the orientation it started with, and `orientation()` reports the current one. A Mac camera does not turn: it reports `landscape-left`, and any other locked orientation fails with `ERR_CAMERA_ORIENTATION_UNSUPPORTED`.
+- The iOS simulator has no camera.
 
 ## Layout
 
-- `src/`: the Rust crate and native module — API in `lib.rs`, `options.rs`, `error.rs`, `backend.rs`, `camera.rs`, `device.rs`, `fake.rs`, `native.rs`, and platform seams under `src/platform/`.
+- `src/`: the Rust crate and native module — API in `lib.rs`, `options.rs`, `error.rs`, `backend.rs`, `camera.rs`, `device.rs`, `fake.rs`, `native.rs`, and platform backends under `src/platform/`.
 - `tsx/`: the TypeScript module (`index.ts`, `camera.ts`, `device.ts`, `backend.ts`, `errors.ts`, `options.ts`, `rust.ts`, `memory.ts`).
 - `tests/`: Rust integration tests.
 - `examples/demo/`: NSH demo app packaged for all nine targets.
@@ -123,7 +138,7 @@ CI runs on every push to `master` and on pull requests:
 - **Demo**, on `master` only (or manual dispatch with `demo: true`): NSH 0.11.1 packages `examples/demo` for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The Apple builds are added once GitHub has a free Mac; until then the release keeps the previous ones.
 - **Pages**, on `master` only: the demo's web build is deployed to GitHub Pages at https://supernsh.github.io/camera/.
 
-No camera has been opened in CI. Real capture, permission prompts and interruptions stay unverified until a native backend is wired. `docs/parity.md` tracks the evidence.
+No camera has been opened in CI: the runners have none. On macOS, CI lists cameras, reads the permission and writes an MP4 from made-up frames and sound. Real capture, permission prompts, rotation and interruptions have not been tried on a device. `docs/parity.md` tracks the evidence.
 
 ## Development
 

@@ -42,7 +42,9 @@ pub fn photo_from_first_camera(camera: &Camera) -> Result<Option<Photo>, CameraE
 }
 ```
 
-`permission()` only reports the state: not determined, granted or denied. `requestPermission()` is the call that asks.
+`permission()` only reports the state: not determined, granted or denied. `requestPermission()` is the call that asks. It waits up to 60 seconds for the answer. Called from Rust on the main thread, it shows the prompt and returns `NotDetermined` at once.
+
+Pass `rustBackend()` from `nsh-camera/rust` to use the real camera. Dropping a device, preview or recording in Rust without closing it releases the camera.
 
 ## Record video
 
@@ -85,7 +87,7 @@ pub fn record_clip(device: &CameraDevice, wait: impl FnOnce()) -> Result<Vec<u8>
 
 ## Read preview frames
 
-Start a preview, ask for one frame at a time, and close it.
+Start a preview, ask for one frame at a time, and close it. A frame is tightly packed RGBA8, top row first. `nextFrame` returns the newest frame and waits up to one second for one.
 
 ```tsx
 import type { CameraDevice } from "nsh-camera";

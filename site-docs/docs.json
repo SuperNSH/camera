@@ -3,7 +3,7 @@
   "slug": "camera",
   "name": "nsh-camera",
   "shortName": "Camera",
-  "tagline": "A camera API for Native Shell Rust and TSX apps, with test backends. No native capture backend is wired yet.",
+  "tagline": "A camera API for Native Shell Rust and TSX apps, with real capture and test backends.",
   "surface": "Rust + TSX",
   "install": {
     "tsx": "nsh add nsh-camera",
