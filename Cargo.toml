@@ -117,5 +117,10 @@ objc2-core-media = { version = "0.3.2", default-features = false, features = [
     "objc2-core-audio-types",
 ] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+gstreamer = "0.25.4"
+gstreamer-app = "0.25.2"
+gstreamer-video = "0.25.4"
+
 [dev-dependencies]
 tokio = { version = "1.54.1", default-features = false, features = ["rt"] }
