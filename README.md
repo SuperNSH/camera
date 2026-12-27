@@ -111,15 +111,11 @@ On macOS and iOS the crate adds the usage descriptions and the macOS entitlement
 
 ### Android
 
-The crate declares `CAMERA` and `RECORD_AUDIO` and needs no Gradle edits. Its Java is compiled by the crate's build script, which needs the Android SDK and the JDK that NSH already requires.
-
-- Permission: `request_permission()` on a worker thread waits for the answer. On the main thread it shows the prompt and returns `NotDetermined`; ask `permission()` again later. A first refusal is `ERR_CAMERA_PERMISSION_DENIED`; once Android stops showing the prompt it is `ERR_CAMERA_PERMISSION_PERMANENTLY_DENIED`. A camera disabled by device policy is `ERR_CAMERA_PERMISSION_RESTRICTED`.
-- One camera is open at a time. A second open is `ERR_CAMERA_DEVICE_BUSY`.
-- Photos are JPEG, at the largest size unless you ask for one the camera lists. HEIF needs Android 10 and a camera that offers it.
-- Preview frames are at most 640x480 pixels in area, upright for the current display rotation.
-- Recordings are MP4 with H.264, and AAC when `audio` is true. The default size is the largest 16:9 up to 1280x720. An `fps` must be the top of one of the camera's frame rate ranges. The first recording with audio asks for the microphone; on the main thread that call fails with `ERR_CAMERA_MIC_PERMISSION_DENIED` and only shows the prompt.
-- `Photo` and `Frame` report the display orientation. A recording keeps the orientation it started with, or the one you locked.
-- In the background the camera is released and a running recording is discarded: `stop()` returns `ERR_CAMERA_INTERRUPTED`, and so do other calls until the app returns. The device and preview keep working after it does.
+- The crate adds the camera and microphone permissions; no Gradle edits. Building needs the Android SDK and JDK that NSH already requires.
+- `request_permission()` waits for the answer on a worker thread. On the main thread it returns `NotDetermined` at once. The first recording with audio asks for the microphone the same way.
+- Photos are JPEG, or HEIF on Android 10 where the camera offers it. Recordings are H.264 MP4, with AAC when audio is on.
+- Photos and frames follow the display rotation. A recording keeps the orientation it started with.
+- In the background the camera is released and a running recording ends with `ERR_CAMERA_INTERRUPTED`. The device and preview work again when the app returns.
 
 ## Layout
 
@@ -129,8 +125,7 @@ The crate declares `CAMERA` and `RECORD_AUDIO` and needs no Gradle edits. Its Ja
 - `examples/demo/`: NSH demo app packaged for all nine targets.
 - `examples/tsx-app/`: TSX example and `nsh test` suite.
 - `examples/rust-app/`: Rust example and `nsh_testing::Headless` test.
-- `android/` and `build.rs`: the Android camera code in Java and how it is compiled.
-- `examples/android-camera/`: the app CI runs on the Android emulator, with `scripts/check-android-camera.sh`.
+- `android/`, `build.rs`: the Java half of the Android backend. `examples/android-camera/` is its emulator check.
 - `docs/`: `brief.md`, `goals.md`, `decisions.md`, `parity.md`.
 
 ## What CI does, and what it does not
@@ -141,7 +136,7 @@ CI runs on every push to `master` and on pull requests:
 - **Rust** on Linux, macOS and Windows: Clippy with `-D warnings` over all targets and the test suite for `nsh-camera` and `examples/rust-app`. The macOS job also runs Clippy for iOS and the iOS simulator.
 - **Package**: `scripts/publish-crates.sh verify` and `scripts/check-nsh-add.sh`, which installs the packaged `.crate` into a fresh TSX app with `nsh add --path` and checks the exports.
 - **Cross-check** for Android and wasm: Clippy for each target, which compiles each platform's seam.
-- **Android emulator**, on API 30 and 34: `examples/android-camera` is packaged and run with the emulator's camera. It refuses and grants permissions, lists the cameras, takes photos, reads preview frames, records with and without audio, turns the display and sends the app to the background. `ffmpeg` decodes the photos and clips.
+- **Android emulator**, API 30 and 34: permissions, photos, preview, recording, rotation and backgrounding against the emulated camera.
 - **TypeScript**: `nsh check`, `nsh build` with no warnings, and `nsh test` in `examples/tsx-app`, plus `nsh check` in `examples/demo`.
 - **Demo**, on `master` only (or manual dispatch with `demo: true`): NSH 0.11.1 packages `examples/demo` for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The Apple builds are added once GitHub has a free Mac; until then the release keeps the previous ones.
 - **Pages**, on `master` only: the demo's web build is deployed to GitHub Pages at https://supernsh.github.io/camera/.

@@ -87,8 +87,7 @@ These are the finish conditions, not a status report; `docs/parity.md` tracks wh
 | Scripted fake and memory backends drive the whole surface without a device | `tests/fake_backend.rs`; `examples/tsx-app/tests/camera.test.tsx` and `examples/tsx-app/tests/device.test.tsx` |
 | Every unwired bridge resolves `ERR_CAMERA_NOT_AVAILABLE` | `tests/bridges.rs`: `apple_bridge_reports_not_available`, `android_bridge_reports_not_available`, `windows_bridge_reports_not_available`, `linux_bridge_reports_not_available`, `unsupported_backend_reports_not_available` |
 | Dropping a device, preview or recording releases it | `tests/release.rs` |
-| Android captures, records and survives the background | the `android-camera` job: `examples/android-camera` and `scripts/check-android-camera.sh` on API 30 and 34 emulators |
-| Android maps every platform failure to one code and releases dropped handles | the tests in `src/platform/android.rs` and `src/platform/android/` |
+| Android captures, records and survives the background | the `android-camera` CI job on API 30 and 34 emulators |
 | Rust gates and the TypeScript typecheck, build and test pass | `.github/workflows/ci.yml`, which never runs on a developer machine |
 
 ## Non-goals
