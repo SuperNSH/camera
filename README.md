@@ -105,16 +105,9 @@ Use `rustBackend()` from `nsh-camera/rust` to reach the platform camera through 
 | Linux | nokhwa seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
 | Web | none | Out of scope |
 
-Every platform compiles the API and the error contract. A platform without a backend answers `ERR_CAMERA_NOT_AVAILABLE`.
+A platform without a backend answers `ERR_CAMERA_NOT_AVAILABLE`.
 
-### macOS and iOS
-
-- Needs macOS 14 or iOS 15, the oldest systems NSH runs on.
-- The crate adds the camera and microphone usage descriptions, and the macOS camera and microphone entitlements, to the apps that depend on it.
-- `requestPermission()` shows the system prompt and waits up to 60 seconds. Called on the main thread from Rust, it shows the prompt and returns `NotDetermined` at once.
-- Photos are JPEG, or HEIF where the camera offers it. Recordings are H.264 MP4, with AAC when audio is on.
-- On iOS, photos, frames and recordings follow the way the device is held. A recording keeps the orientation it started with, and `orientation()` reports the current one. A Mac camera does not turn: it reports `landscape-left`, and any other locked orientation fails with `ERR_CAMERA_ORIENTATION_UNSUPPORTED`.
-- The iOS simulator has no camera.
+On macOS and iOS the crate adds the usage descriptions and the macOS entitlements to your app. Photos are JPEG, or HEIF where the camera offers it, and recordings are H.264 MP4. iOS output follows the way the device is held. A Mac camera does not turn: it reports `landscape-left` and accepts no other locked orientation. The iOS simulator has no camera.
 
 ### Windows
 
