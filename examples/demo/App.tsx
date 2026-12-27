@@ -139,34 +139,36 @@ function Button(props: { id: string; label: string; onPress: () => Promise<void>
 
 function App() {
   return (
-    <View class="flex-1 gap-4 p-6 bg-background">
-      <View class="gap-1">
-        <Text testID="title" class="text-2xl font-semibold text-foreground">nsh-camera</Text>
-        <Text testID="native" class="text-sm text-muted-foreground">{nativeStatus()}</Text>
-      </View>
+    <View class="flex-1 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] bg-background">
+      <View class="flex-1 gap-4 p-6">
+        <View class="gap-1">
+          <Text testID="title" class="text-2xl font-semibold text-foreground">nsh-camera</Text>
+          <Text testID="native" class="text-sm text-muted-foreground">{nativeStatus()}</Text>
+        </View>
 
-      <View class="gap-2 rounded-(--radius) border border-border p-4">
-        <Text testID="source" class="text-sm font-medium text-foreground">
-          {real() ? "Real camera" : "Simulated camera"}
+        <View class="gap-2 rounded-(--radius) border border-border p-4">
+          <Text testID="source" class="text-sm font-medium text-foreground">
+            {real() ? "Real camera" : "Simulated camera"}
+          </Text>
+          <Text testID="status" class="text-sm text-muted-foreground">{status()}</Text>
+          <Text testID="capture" class="text-sm text-foreground">Last photo: {lastCapture()}</Text>
+          <Text testID="preview" class="text-sm text-foreground">Preview frame: {preview()}</Text>
+          <Text testID="recording" class="text-sm text-foreground">Recording: {recording()}</Text>
+        </View>
+
+        <View class="flex-row flex-wrap gap-3">
+          <Button id="switch" label="Switch camera source" onPress={switchSource} />
+          <Button id="take" label="Capture photo" onPress={capture} />
+          <Button id="frame" label="Read a frame" onPress={readFrame} />
+          <Button id="start" label="Start recording" onPress={start} />
+          <Button id="stop" label="Stop" onPress={stop} />
+        </View>
+
+        <Text class="text-xs text-muted-foreground">
+          The simulated camera uses the memory backend. The real camera uses this platform's capture service and
+          answers ERR_CAMERA_NOT_AVAILABLE where there is none. The web has none.
         </Text>
-        <Text testID="status" class="text-sm text-muted-foreground">{status()}</Text>
-        <Text testID="capture" class="text-sm text-foreground">Last photo: {lastCapture()}</Text>
-        <Text testID="preview" class="text-sm text-foreground">Preview frame: {preview()}</Text>
-        <Text testID="recording" class="text-sm text-foreground">Recording: {recording()}</Text>
       </View>
-
-      <View class="flex-row flex-wrap gap-3">
-        <Button id="switch" label="Switch camera source" onPress={switchSource} />
-        <Button id="take" label="Capture photo" onPress={capture} />
-        <Button id="frame" label="Read a frame" onPress={readFrame} />
-        <Button id="start" label="Start recording" onPress={start} />
-        <Button id="stop" label="Stop" onPress={stop} />
-      </View>
-
-      <Text class="text-xs text-muted-foreground">
-        The simulated camera uses the memory backend. The real camera uses this platform's capture service and
-        answers ERR_CAMERA_NOT_AVAILABLE where there is none. The web has none.
-      </Text>
     </View>
   );
 }

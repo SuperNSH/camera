@@ -15,6 +15,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub use system::SystemLink;
 
+#[cfg(any(test, target_os = "macos", target_os = "ios"))]
+use crate::options::CameraPosition;
 use crate::{
     backend::{Backend, DeviceBackend, PreviewBackend, RecordingBackend},
     error::{CameraError, ErrorKind},
@@ -85,6 +87,16 @@ fn coded(failure: LinkFailure) -> CameraError {
             return CameraError::new(ErrorKind::Backend).with_status(status);
         }
     })
+}
+
+#[cfg(any(test, target_os = "macos", target_os = "ios"))]
+fn position_of(side: Option<CameraPosition>, built_in: bool, continuity: bool) -> CameraPosition {
+    match side {
+        _ if continuity => CameraPosition::External,
+        Some(side) => side,
+        None if built_in => CameraPosition::Front,
+        None => CameraPosition::External,
+    }
 }
 
 pub struct NullLink;
@@ -545,6 +557,17 @@ mod tests {
             audio,
             orientation,
         }
+    }
+
+    #[test]
+    fn an_iphone_used_as_a_mac_camera_is_external() {
+        use CameraPosition::{Back, External, Front};
+        assert_eq!(position_of(None, true, true), External);
+        assert_eq!(position_of(Some(Front), true, true), External);
+        assert_eq!(position_of(Some(Back), false, true), External);
+        assert_eq!(position_of(None, true, false), Front);
+        assert_eq!(position_of(Some(Back), false, false), Back);
+        assert_eq!(position_of(None, false, false), External);
     }
 
     #[test]

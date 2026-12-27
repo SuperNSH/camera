@@ -1,3 +1,10 @@
+#[cfg(target_os = "linux")]
+mod capture;
+#[cfg(any(test, target_os = "linux"))]
+mod modes;
+#[cfg(target_os = "linux")]
+mod record;
+
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -10,20 +17,31 @@ use crate::options::{
     RecordingOptions,
 };
 
-pub trait NokhwaLink: Send + Sync {
+pub trait LinuxLink: Send + Sync {
+    type Device: Send + Sync + 'static;
+    type Recorder: Send + Sync + 'static;
+
     fn permission_probe(&self) -> LinkPermission;
     fn request_permission(&self) -> LinkPermission;
     fn mic_permission_probe(&self) -> LinkPermission;
     fn device_list(&self) -> Result<Vec<CameraInfo>, LinkFailure>;
-    fn open_device(&self, id: &CameraId) -> Result<(), LinkFailure>;
-    fn capture_photo(&self, options: &PhotoOptions) -> Result<Photo, LinkFailure>;
-    fn start_preview(&self) -> Result<(), LinkFailure>;
-    fn next_frame(&self) -> Result<Frame, LinkFailure>;
-    fn start_recording(&self, options: &RecordingOptions) -> Result<(), LinkFailure>;
-    fn recording_orientation(&self) -> Orientation;
-    fn stop_recording(&self) -> Result<Recording, LinkFailure>;
-    fn cancel_recording(&self) -> Result<(), LinkFailure>;
-    fn close_device(&self) -> Result<(), LinkFailure>;
+    fn open_device(&self, id: &CameraId) -> Result<Self::Device, LinkFailure>;
+    fn capture_photo(
+        &self,
+        device: &Self::Device,
+        options: &PhotoOptions,
+    ) -> Result<Photo, LinkFailure>;
+    fn start_preview(&self, device: &Self::Device) -> Result<(), LinkFailure>;
+    fn next_frame(&self, device: &Self::Device) -> Result<Frame, LinkFailure>;
+    fn start_recording(
+        &self,
+        device: &Self::Device,
+        options: &RecordingOptions,
+    ) -> Result<Self::Recorder, LinkFailure>;
+    fn recording_orientation(&self, recorder: &Self::Recorder) -> Orientation;
+    fn stop_recording(&self, recorder: &Self::Recorder) -> Result<Recording, LinkFailure>;
+    fn cancel_recording(&self, recorder: &Self::Recorder) -> Result<(), LinkFailure>;
+    fn close_device(&self, device: &Self::Device) -> Result<(), LinkFailure>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -43,12 +61,32 @@ pub enum LinkFailure {
     Format,
     Orientation,
     Interrupted,
+    Denied,
+    Failed,
     Unavailable,
+}
+
+impl LinkFailure {
+    fn error(self) -> CameraError {
+        CameraError::new(match self {
+            LinkFailure::Busy => ErrorKind::DeviceBusy,
+            LinkFailure::Missing | LinkFailure::Unavailable => ErrorKind::NotAvailable,
+            LinkFailure::AudioPermission => ErrorKind::MicPermissionDenied,
+            LinkFailure::Format => ErrorKind::FormatUnsupported,
+            LinkFailure::Orientation => ErrorKind::OrientationUnsupported,
+            LinkFailure::Interrupted => ErrorKind::Interrupted,
+            LinkFailure::Denied => ErrorKind::PermissionDenied,
+            LinkFailure::Failed => ErrorKind::Backend,
+        })
+    }
 }
 
 pub struct NullLink;
 
-impl NokhwaLink for NullLink {
+impl LinuxLink for NullLink {
+    type Device = ();
+    type Recorder = ();
+
     fn permission_probe(&self) -> LinkPermission {
         LinkPermission::Unavailable
     }
@@ -69,35 +107,39 @@ impl NokhwaLink for NullLink {
         Err(LinkFailure::Unavailable)
     }
 
-    fn capture_photo(&self, _options: &PhotoOptions) -> Result<Photo, LinkFailure> {
+    fn capture_photo(&self, _device: &(), _options: &PhotoOptions) -> Result<Photo, LinkFailure> {
         Err(LinkFailure::Unavailable)
     }
 
-    fn start_preview(&self) -> Result<(), LinkFailure> {
+    fn start_preview(&self, _device: &()) -> Result<(), LinkFailure> {
         Err(LinkFailure::Unavailable)
     }
 
-    fn next_frame(&self) -> Result<Frame, LinkFailure> {
+    fn next_frame(&self, _device: &()) -> Result<Frame, LinkFailure> {
         Err(LinkFailure::Unavailable)
     }
 
-    fn start_recording(&self, _options: &RecordingOptions) -> Result<(), LinkFailure> {
+    fn start_recording(
+        &self,
+        _device: &(),
+        _options: &RecordingOptions,
+    ) -> Result<(), LinkFailure> {
         Err(LinkFailure::Unavailable)
     }
 
-    fn recording_orientation(&self) -> Orientation {
+    fn recording_orientation(&self, _recorder: &()) -> Orientation {
         Orientation::PortraitUp
     }
 
-    fn stop_recording(&self) -> Result<Recording, LinkFailure> {
+    fn stop_recording(&self, _recorder: &()) -> Result<Recording, LinkFailure> {
         Err(LinkFailure::Unavailable)
     }
 
-    fn cancel_recording(&self) -> Result<(), LinkFailure> {
+    fn cancel_recording(&self, _recorder: &()) -> Result<(), LinkFailure> {
         Err(LinkFailure::Unavailable)
     }
 
-    fn close_device(&self) -> Result<(), LinkFailure> {
+    fn close_device(&self, _device: &()) -> Result<(), LinkFailure> {
         Err(LinkFailure::Unavailable)
     }
 }
@@ -234,7 +276,10 @@ impl ScriptedLink {
 }
 
 #[cfg(test)]
-impl NokhwaLink for ScriptedLink {
+impl LinuxLink for ScriptedLink {
+    type Device = ();
+    type Recorder = ();
+
     fn permission_probe(&self) -> LinkPermission {
         self.lock().permission_probe
     }
@@ -255,49 +300,53 @@ impl NokhwaLink for ScriptedLink {
         self.lock().open_device
     }
 
-    fn capture_photo(&self, _options: &PhotoOptions) -> Result<Photo, LinkFailure> {
+    fn capture_photo(&self, _device: &(), _options: &PhotoOptions) -> Result<Photo, LinkFailure> {
         self.lock()
             .capture_photo
             .clone()
             .unwrap_or(Err(LinkFailure::Unavailable))
     }
 
-    fn start_preview(&self) -> Result<(), LinkFailure> {
+    fn start_preview(&self, _device: &()) -> Result<(), LinkFailure> {
         self.lock().start_preview
     }
 
-    fn next_frame(&self) -> Result<Frame, LinkFailure> {
+    fn next_frame(&self, _device: &()) -> Result<Frame, LinkFailure> {
         self.lock()
             .next_frame
             .clone()
             .unwrap_or(Err(LinkFailure::Unavailable))
     }
 
-    fn start_recording(&self, _options: &RecordingOptions) -> Result<(), LinkFailure> {
+    fn start_recording(
+        &self,
+        _device: &(),
+        _options: &RecordingOptions,
+    ) -> Result<(), LinkFailure> {
         self.lock().start_recording
     }
 
-    fn recording_orientation(&self) -> Orientation {
+    fn recording_orientation(&self, _recorder: &()) -> Orientation {
         self.lock().recording_orientation
     }
 
-    fn stop_recording(&self) -> Result<Recording, LinkFailure> {
+    fn stop_recording(&self, _recorder: &()) -> Result<Recording, LinkFailure> {
         self.lock()
             .stop_recording
             .clone()
             .unwrap_or(Err(LinkFailure::Unavailable))
     }
 
-    fn cancel_recording(&self) -> Result<(), LinkFailure> {
+    fn cancel_recording(&self, _recorder: &()) -> Result<(), LinkFailure> {
         self.lock().cancel_recording
     }
 
-    fn close_device(&self) -> Result<(), LinkFailure> {
+    fn close_device(&self, _device: &()) -> Result<(), LinkFailure> {
         self.lock().close_device
     }
 }
 
-pub struct LinuxBackend<L: NokhwaLink> {
+pub struct LinuxBackend<L: LinuxLink> {
     link: Arc<L>,
 }
 
@@ -315,13 +364,13 @@ impl Default for LinuxBackend<NullLink> {
     }
 }
 
-impl<L: NokhwaLink> LinuxBackend<L> {
+impl<L: LinuxLink> LinuxBackend<L> {
     pub fn with_link(link: Arc<L>) -> Self {
         Self { link }
     }
 }
 
-impl<L: NokhwaLink + 'static> Backend for LinuxBackend<L> {
+impl<L: LinuxLink + 'static> Backend for LinuxBackend<L> {
     fn permission(&self) -> Result<PermissionState, CameraError> {
         match self.link.permission_probe() {
             LinkPermission::Granted => Ok(PermissionState::Granted),
@@ -345,57 +394,38 @@ impl<L: NokhwaLink + 'static> Backend for LinuxBackend<L> {
     }
 
     fn devices(&self) -> Result<Vec<CameraInfo>, CameraError> {
-        match self.link.device_list() {
-            Ok(list) => Ok(list),
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link.device_list().map_err(LinkFailure::error)
     }
 
     fn open_device(&self, id: &CameraId) -> Result<Box<dyn DeviceBackend>, CameraError> {
-        match self.link.open_device(id) {
-            Ok(()) => Ok(Box::new(LinuxDevice {
-                link: Arc::clone(&self.link),
-            })),
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        let device = self.link.open_device(id).map_err(LinkFailure::error)?;
+        Ok(Box::new(LinuxDevice {
+            link: Arc::clone(&self.link),
+            device: Arc::new(device),
+        }))
     }
 }
 
-pub struct LinuxDevice<L: NokhwaLink> {
+pub struct LinuxDevice<L: LinuxLink> {
     link: Arc<L>,
+    device: Arc<L::Device>,
 }
 
-impl<L: NokhwaLink + 'static> DeviceBackend for LinuxDevice<L> {
+impl<L: LinuxLink + 'static> DeviceBackend for LinuxDevice<L> {
     fn capture_photo(&self, options: &PhotoOptions) -> Result<Photo, CameraError> {
-        match self.link.capture_photo(options) {
-            Ok(photo) => Ok(photo),
-            Err(LinkFailure::Format) => Err(CameraError::new(ErrorKind::FormatUnsupported)),
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link
+            .capture_photo(&self.device, options)
+            .map_err(LinkFailure::error)
     }
 
     fn start_preview(&self) -> Result<Box<dyn PreviewBackend>, CameraError> {
-        match self.link.start_preview() {
-            Ok(()) => Ok(Box::new(LinuxPreview {
-                link: Arc::clone(&self.link),
-            })),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link
+            .start_preview(&self.device)
+            .map_err(LinkFailure::error)?;
+        Ok(Box::new(LinuxPreview {
+            link: Arc::clone(&self.link),
+            device: Arc::clone(&self.device),
+        }))
     }
 
     fn start_recording(
@@ -415,50 +445,33 @@ impl<L: NokhwaLink + 'static> DeviceBackend for LinuxDevice<L> {
                 }
             }
         }
-        match self.link.start_recording(options) {
-            Ok(()) => Ok(Box::new(LinuxRecording {
-                link: Arc::clone(&self.link),
-            })),
-            Err(LinkFailure::AudioPermission) => {
-                Err(CameraError::new(ErrorKind::MicPermissionDenied))
-            }
-            Err(LinkFailure::Format) => Err(CameraError::new(ErrorKind::FormatUnsupported)),
-            Err(LinkFailure::Orientation) => {
-                Err(CameraError::new(ErrorKind::OrientationUnsupported))
-            }
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        let recorder = self
+            .link
+            .start_recording(&self.device, options)
+            .map_err(LinkFailure::error)?;
+        Ok(Box::new(LinuxRecording {
+            link: Arc::clone(&self.link),
+            recorder,
+        }))
     }
 
     fn close(&self) -> Result<(), CameraError> {
-        match self.link.close_device() {
-            Ok(()) => Ok(()),
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link
+            .close_device(&self.device)
+            .map_err(LinkFailure::error)
     }
 }
 
-pub struct LinuxPreview<L: NokhwaLink> {
+pub struct LinuxPreview<L: LinuxLink> {
     link: Arc<L>,
+    device: Arc<L::Device>,
 }
 
-impl<L: NokhwaLink> PreviewBackend for LinuxPreview<L> {
+impl<L: LinuxLink> PreviewBackend for LinuxPreview<L> {
     fn next_frame(&self) -> Result<Frame, CameraError> {
-        match self.link.next_frame() {
-            Ok(frame) => Ok(frame),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link
+            .next_frame(&self.device)
+            .map_err(LinkFailure::error)
     }
 
     fn close(&self) -> Result<(), CameraError> {
@@ -466,36 +479,32 @@ impl<L: NokhwaLink> PreviewBackend for LinuxPreview<L> {
     }
 }
 
-pub struct LinuxRecording<L: NokhwaLink> {
+pub struct LinuxRecording<L: LinuxLink> {
     link: Arc<L>,
+    recorder: L::Recorder,
 }
 
-impl<L: NokhwaLink> RecordingBackend for LinuxRecording<L> {
+impl<L: LinuxLink> RecordingBackend for LinuxRecording<L> {
     fn orientation(&self) -> Orientation {
-        self.link.recording_orientation()
+        self.link.recording_orientation(&self.recorder)
     }
 
     fn stop(&self) -> Result<Recording, CameraError> {
-        match self.link.stop_recording() {
-            Ok(recording) => Ok(recording),
-            Err(LinkFailure::Interrupted) => Err(CameraError::new(ErrorKind::Interrupted)),
-            Err(LinkFailure::Unavailable) => Err(CameraError::new(ErrorKind::NotAvailable)),
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link
+            .stop_recording(&self.recorder)
+            .map_err(LinkFailure::error)
     }
 
     fn cancel(&self) -> Result<(), CameraError> {
-        match self.link.cancel_recording() {
-            Ok(()) => Ok(()),
-            Err(LinkFailure::Unavailable) => Err(CameraError::new(ErrorKind::NotAvailable)),
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link
+            .cancel_recording(&self.recorder)
+            .map_err(LinkFailure::error)
     }
 }
 
 #[cfg(target_os = "linux")]
 pub(crate) fn default_backend() -> Arc<dyn Backend> {
-    Arc::new(LinuxBackend::new())
+    Arc::new(LinuxBackend::with_link(Arc::new(capture::GstLink)))
 }
 
 #[cfg(test)]
@@ -676,7 +685,7 @@ mod tests {
         let camera = camera_over(&link);
         let device = camera.open(&webcam_id()).expect("device opens");
         let err = device
-            .start_recording(&recording_options(false, Some(Orientation::LandscapeLeft)))
+            .start_recording(&recording_options(false, Some(Orientation::PortraitUp)))
             .err()
             .expect("orientation refused");
         assert_eq!(err.kind(), ErrorKind::OrientationUnsupported);
@@ -688,6 +697,7 @@ mod tests {
         link.fail_stop_recording(LinkFailure::Interrupted);
         let session = LinuxRecording {
             link: Arc::clone(&link),
+            recorder: (),
         };
         let err = session.stop().expect_err("interrupted");
         assert_eq!(err.kind(), ErrorKind::Interrupted);
@@ -707,6 +717,7 @@ mod tests {
         });
         let session = LinuxRecording {
             link: Arc::clone(&link),
+            recorder: (),
         };
         assert_eq!(session.orientation(), Orientation::LandscapeRight);
         let recording = session.stop().expect("stop resolves");
@@ -721,6 +732,7 @@ mod tests {
         link.set_cancel_recording();
         let session = LinuxRecording {
             link: Arc::clone(&link),
+            recorder: (),
         };
         session.cancel().expect("cancel resolves");
     }
@@ -778,6 +790,7 @@ mod tests {
         });
         let preview = LinuxPreview {
             link: Arc::clone(&link),
+            device: Arc::new(()),
         };
         let frame = preview.next_frame().expect("frame resolves");
         assert_eq!(frame.data, vec![7]);

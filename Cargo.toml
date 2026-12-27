@@ -131,5 +131,10 @@ jni = "0.22.4"
 ndk-context = "0.1.1"
 nsh-platform-android = { version = "0.11.1", default-features = false }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+gstreamer = "0.25.4"
+gstreamer-app = "0.25.2"
+gstreamer-video = "0.25.4"
+
 [dev-dependencies]
 tokio = { version = "1.54.1", default-features = false, features = ["rt"] }

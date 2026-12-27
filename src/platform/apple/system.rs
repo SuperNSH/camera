@@ -6,6 +6,8 @@ use std::{
 
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchRetained};
+#[cfg(target_os = "macos")]
+use objc2::sel;
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, define_class, msg_send,
     rc::Retained,
@@ -46,7 +48,9 @@ use objc2_foundation::{
 
 #[cfg(target_os = "ios")]
 use super::rotation;
-use super::{AvFoundationLink, LinkFailure, LinkPermission, pixels, writer::Mp4Writer};
+use super::{
+    AvFoundationLink, LinkFailure, LinkPermission, pixels, position_of, writer::Mp4Writer,
+};
 use crate::options::{
     CameraId, CameraInfo, CameraPosition, Frame, Orientation, Photo, PhotoOptions, Recording,
     RecordingOptions, Resolution,
@@ -450,17 +454,29 @@ fn info(device: &AVCaptureDevice) -> CameraInfo {
             device.deviceType().to_string(),
         )
     };
-    let position = match position {
-        AVCaptureDevicePosition::Front => CameraPosition::Front,
-        AVCaptureDevicePosition::Back => CameraPosition::Back,
-        _ if !TURNS && kind == "AVCaptureDeviceTypeBuiltInWideAngleCamera" => CameraPosition::Front,
-        _ => CameraPosition::External,
+    let side = match position {
+        AVCaptureDevicePosition::Front => Some(CameraPosition::Front),
+        AVCaptureDevicePosition::Back => Some(CameraPosition::Back),
+        _ => None,
     };
+    let built_in = !TURNS && kind == "AVCaptureDeviceTypeBuiltInWideAngleCamera";
     CameraInfo {
         id: CameraId(id),
         name,
-        position,
+        position: position_of(side, built_in, is_continuity(device)),
     }
+}
+
+#[cfg(target_os = "macos")]
+fn is_continuity(device: &AVCaptureDevice) -> bool {
+    // why: isContinuityCamera arrived in macOS 13, and older systems raise on an unknown selector.
+    // SAFETY: the property is read only where the device answers its selector.
+    device.respondsToSelector(sel!(isContinuityCamera)) && unsafe { device.isContinuityCamera() }
+}
+
+#[cfg(target_os = "ios")]
+fn is_continuity(_device: &AVCaptureDevice) -> bool {
+    false
 }
 
 static IN_USE: Mutex<Vec<String>> = Mutex::new(Vec::new());
