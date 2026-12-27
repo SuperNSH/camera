@@ -84,6 +84,105 @@ jobs:
         if: runner.os == 'macOS'
         run: cargo clippy -p nsh-camera --target aarch64-apple-ios --target aarch64-apple-ios-sim --all-features -- -D warnings
 
+  linux-capture:
+    name: real capture (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NSH_CAMERA_RAW: /dev/video10
+      NSH_CAMERA_MJPG: /dev/video11
+      NSH_CAMERA_VIVID: /dev/video20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+      - name: Install Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y $LINUX_PACKAGES linux-headers-$(uname -r) linux-modules-extra-$(uname -r) \
+            gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
+            gstreamer1.0-plugins-ugly gstreamer1.0-libav gstreamer1.0-pulseaudio pulseaudio pulseaudio-utils v4l-utils ffmpeg
+      - name: Load the virtual cameras
+        run: |
+          git init -q "$RUNNER_TEMP/v4l2loopback"
+          cd "$RUNNER_TEMP/v4l2loopback"
+          git fetch -q --depth 1 https://github.com/v4l2loopback/v4l2loopback 0f9ee86760b7f2bea174b7e3e7a1d38845da0ab4
+          git checkout -q FETCH_HEAD
+          make
+          sudo modprobe videodev
+          sudo insmod ./v4l2loopback.ko devices=2 video_nr=10,11 card_label=raw,mjpg exclusive_caps=1,1
+          sudo modprobe vivid n_devs=1 node_types=0x1 num_inputs=1 input_types=0 vid_cap_nr=20
+          sudo udevadm settle
+          sudo chmod 666 /dev/video*
+      - name: Feed them a moving test pattern
+        run: |
+          feed() {
+            nohup gst-launch-1.0 -q videotestsrc is-live=true pattern=ball ! video/x-raw,format=YUY2,width=640,height=480,framerate=30/1 ! $1 v4l2sink device="$2" > "$RUNNER_TEMP/feed-$3.log" 2>&1 &
+          }
+          feed "" "$NSH_CAMERA_RAW" raw
+          feed "jpegenc !" "$NSH_CAMERA_MJPG" mjpg
+          sleep 3
+          cat "$RUNNER_TEMP"/feed-*.log
+          v4l2-ctl --list-devices
+          for node in "$NSH_CAMERA_RAW" "$NSH_CAMERA_MJPG" "$NSH_CAMERA_VIVID"; do
+            v4l2-ctl -d "$node" --list-formats-ext | head -40
+          done
+      - name: Start a microphone
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=silence
+          pactl set-default-source silence.monitor
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: linux-capture
+          cache-key-prefix: kache-linux-capture
+          max-size: 2GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
+      - name: Take photos, preview frames and recordings
+        run: |
+          export NSH_CAMERA_OUT="$RUNNER_TEMP/captured"
+          mkdir -p "$NSH_CAMERA_OUT"
+          capture() { cargo test -p nsh-camera --test linux_capture -- --ignored --exact "$1" --nocapture; }
+          capture loopback_cameras_give_photos_frames_and_recordings
+          capture a_vivid_camera_switches_modes_reports_busy_and_unplug
+      - name: Read the files back with ffprobe
+        run: |
+          cd "$RUNNER_TEMP/captured"
+          ls -l
+          streams() { ffprobe -v error -show_entries stream=codec_name,width,height -of csv=p=0 "$1"; }
+          for clip in *.mp4; do
+            echo "== $clip"
+            streams "$clip"
+            streams "$clip" | grep -q '^h264,'
+            ffmpeg -v error -i "$clip" -f null -
+            frames=$(ffprobe -v error -count_frames -select_streams v -show_entries stream=nb_read_frames -of csv=p=0 "$clip")
+            test "$frames" -ge 45
+          done
+          streams raw-sound.mp4 | grep -q '^aac'
+          streams mjpg-sound.mp4 | grep -q '^aac'
+          ! streams raw-silent.mp4 | grep -q '^aac'
+          for photo in *.jpg; do streams "$photo" | grep -q '^mjpeg,640,480'; done
+      - name: Refuse the cameras and see them denied
+        run: |
+          sudo chmod 600 /dev/video*
+          sudo chown root:root /dev/video*
+          cargo test -p nsh-camera --test linux_capture -- --ignored --exact a_camera_this_user_may_not_open_is_denied
+          sudo chmod 666 /dev/video*
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Capture from TSX through the native module
+        working-directory: examples/tsx-app
+        run: |
+          cp ../../scripts/linux-capture.test.tsx tests/linux-capture.test.tsx
+          nsh test
+
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -276,7 +375,7 @@ jobs:
 
   publish:
     name: publish the latest build
-    needs: [format, rust, package, cross-check, typescript, demo]
+    needs: [format, rust, package, cross-check, typescript, linux-capture, demo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -332,7 +431,7 @@ jobs:
 
   pages:
     name: deploy the web demo to Pages
-    needs: [format, rust, package, cross-check, typescript, demo]
+    needs: [format, rust, package, cross-check, typescript, linux-capture, demo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 15
