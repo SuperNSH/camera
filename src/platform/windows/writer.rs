@@ -175,3 +175,109 @@ impl Mp4Writer {
         fs::read(&file.0).map_err(|_| windows::core::Error::from_thread())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use windows::{
+        Win32::Media::MediaFoundation::{
+            IMF2DBuffer, MF_MT_SUBTYPE, MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING,
+            MF_SOURCE_READER_FIRST_AUDIO_STREAM, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
+            MFCreateSourceReaderFromURL,
+        },
+        core::Interface,
+    };
+
+    use super::*;
+    use crate::platform::windows::media::{Runtime, unpack};
+
+    #[test]
+    fn generated_frames_and_sound_become_an_mp4_with_h264_and_aac() {
+        let _runtime = Runtime::start().expect("Media Foundation");
+        let (width, height) = (640_u32, 480_u32);
+        let mut frame = Vec::new();
+        for y in 0..height {
+            let pixel = if y < height / 2 {
+                [0, 0, 255, 255]
+            } else {
+                [255, 0, 0, 255]
+            };
+            frame.extend(pixel.repeat(width as usize));
+        }
+        let tone: Vec<u8> = (0..i16::try_from(SAMPLE_RATE / 30).expect("one frame of sound"))
+            .flat_map(|at| {
+                let value = if at % 100 < 50 { 8000_i16 } else { -8000 };
+                [value, value].map(i16::to_le_bytes).concat()
+            })
+            .collect();
+
+        let writer = Mp4Writer::new(width, height, 30, true).expect("writer");
+        let path = writer.file.0.clone();
+        let mut sound = 0;
+        for index in 0..30 {
+            let time = index * TICKS_PER_SECOND / 30;
+            writer
+                .write_video(&frame, time, TICKS_PER_SECOND / 30)
+                .expect("video");
+            sound += writer.write_audio(&tone, sound).expect("audio");
+        }
+        let data = writer.finish().expect("finish");
+        assert!(!path.exists(), "the temporary file stays behind");
+        assert_eq!(&data[4..8], b"ftyp");
+
+        let copy = TempFile::new();
+        fs::write(&copy.0, &data).expect("write a copy");
+        let url = HSTRING::from(copy.0.as_os_str());
+        let video = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+        let audio = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
+        // SAFETY: a synchronous reader over the file written above.
+        unsafe {
+            let settings = attributes(1).expect("attributes");
+            settings
+                .SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)
+                .expect("video processing");
+            let reader = MFCreateSourceReaderFromURL(&url, &settings).expect("open");
+            let native = |stream| {
+                let kind = reader.GetNativeMediaType(stream, 0).expect("stream");
+                kind.GetGUID(&MF_MT_SUBTYPE).expect("subtype")
+            };
+            assert_eq!(native(video), MFVideoFormat_H264);
+            assert_eq!(native(audio), MFAudioFormat_AAC);
+
+            let output = media_type(&MFMediaType_Video, &MFVideoFormat_RGB32).expect("type");
+            reader
+                .SetCurrentMediaType(video, None, &output)
+                .expect("decode");
+            let size = reader
+                .GetCurrentMediaType(video)
+                .and_then(|kind| kind.GetUINT64(&MF_MT_FRAME_SIZE))
+                .expect("size");
+            assert_eq!(unpack(size), (width, height));
+
+            let mut decoded = None;
+            while decoded.is_none() {
+                reader
+                    .ReadSample(video, 0, None, None, None, Some(&mut decoded))
+                    .expect("read");
+            }
+            let buffer = decoded
+                .expect("a frame")
+                .GetBufferByIndex(0)
+                .expect("buffer");
+            let flat: IMF2DBuffer = buffer.cast().expect("2D buffer");
+            let mut first = std::ptr::null_mut();
+            let mut pitch = 0;
+            flat.Lock2D(&mut first, &mut pitch).expect("lock");
+            let at = |row: u32| {
+                let pixel = first.offset(row as isize * pitch as isize + 320 * 4);
+                [*pixel.add(2), *pixel.add(1), *pixel]
+            };
+            let [top, bottom] = [at(height / 4), at(height * 3 / 4)];
+            flat.Unlock2D().expect("unlock");
+            assert!(top[0] > 180 && top[1] < 80 && top[2] < 80, "top is {top:?}");
+            assert!(
+                bottom[2] > 180 && bottom[0] < 80 && bottom[1] < 80,
+                "bottom is {bottom:?}"
+            );
+        }
+    }
+}

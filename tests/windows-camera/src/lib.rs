@@ -10,8 +10,7 @@ use std::{
 use windows::{
     Win32::{
         Foundation::{
-            CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_POINTER, ERROR_SET_NOT_FOUND,
-            S_FALSE, S_OK,
+            CLASS_E_CLASSNOTAVAILABLE, CLASS_E_NOAGGREGATION, E_POINTER, ERROR_SET_NOT_FOUND, S_OK,
         },
         Media::{
             KernelStreaming::{
@@ -784,9 +783,4 @@ extern "system" fn DllGetClassObject(
     let factory: IClassFactory = Factory.into();
     // SAFETY: checked for null above.
     unsafe { factory.query(iid, object) }
-}
-
-#[unsafe(no_mangle)]
-extern "system" fn DllCanUnloadNow() -> HRESULT {
-    S_FALSE
 }

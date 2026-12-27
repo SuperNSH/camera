@@ -157,7 +157,7 @@ impl Pacer {
     }
 
     pub fn take(&mut self, time: i64) -> bool {
-        if time < self.next - self.interval / 2 {
+        if time < self.next - self.interval / 4 {
             return false;
         }
         self.next = if time - self.next > self.interval {

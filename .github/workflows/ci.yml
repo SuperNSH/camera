@@ -145,13 +145,10 @@ jobs:
       - run: cargo clippy -p nsh-camera --target ${{ matrix.target }} --all-features -- -D warnings
 
   windows-camera:
-    name: windows virtual camera (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: windows virtual camera
+    # why: windows-latest is Windows Server, which refuses to start a virtual camera with "access denied".
+    runs-on: windows-11-arm
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, windows-11-arm]
     env:
       CAMERA_CLASS: HKLM\SOFTWARE\Classes\CLSID\{5B0F1C2E-7A4D-4E0B-9A51-3C6E2D7F8A10}\InprocServer32
     steps:
@@ -164,8 +161,8 @@ jobs:
         with:
           version: v2.5.1
           cache-dir: ${{ runner.temp }}/kache
-          manifest-key: camera-${{ matrix.os }}
-          cache-key-prefix: kache-camera-${{ matrix.os }}
+          manifest-key: camera-windows-11-arm
+          cache-key-prefix: kache-camera-windows-11-arm
           max-size: 2GiB
           save-cache: ${{ github.ref == 'refs/heads/master' }}
           pr-comment: false

@@ -210,3 +210,38 @@ pub fn jpeg(bgr: &[u8], width: u32, height: u32) -> Result<Vec<u8>> {
         Ok(data)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use windows::Win32::Graphics::Imaging::WICDecodeMetadataCacheOnDemand;
+    use windows::Win32::UI::Shell::SHCreateMemStream;
+
+    use super::*;
+
+    #[test]
+    fn a_photo_is_a_jpeg_with_the_right_size_and_colours() {
+        let _runtime = Runtime::start().expect("Media Foundation");
+        let data = jpeg(&[0, 0, 255].repeat(64 * 32), 64, 32).expect("encode");
+        assert_eq!(&data[..2], &[0xFF, 0xD8]);
+        // SAFETY: decoding the bytes above into a buffer of 64 by 32 BGR pixels.
+        unsafe {
+            let factory: IWICImagingFactory =
+                CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)
+                    .expect("factory");
+            let stream = SHCreateMemStream(Some(&data)).expect("stream");
+            let decoder = factory
+                .CreateDecoderFromStream(&stream, ptr::null(), WICDecodeMetadataCacheOnDemand)
+                .expect("decoder");
+            let frame = decoder.GetFrame(0).expect("frame");
+            let (mut width, mut height) = (0, 0);
+            frame.GetSize(&mut width, &mut height).expect("size");
+            assert_eq!((width, height), (64, 32));
+            let mut pixels = vec![0; 64 * 32 * 3];
+            frame
+                .CopyPixels(ptr::null(), 64 * 3, &mut pixels)
+                .expect("pixels");
+            let [blue, green, red] = [pixels[0], pixels[1], pixels[2]];
+            assert!(red > 240 && green < 16 && blue < 16, "{red},{green},{blue}");
+        }
+    }
+}
