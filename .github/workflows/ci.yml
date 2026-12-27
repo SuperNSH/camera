@@ -132,6 +132,11 @@ jobs:
             v4l2-ctl -d "$node" --list-formats-ext | head -60
           done
           pgrep -c ffmpeg | grep -qx 2
+      - name: List the encoders this machine has
+        run: |
+          for element in x264enc openh264enc avenc_aac voaacenc fdkaacenc; do
+            gst-inspect-1.0 --exists "$element" && echo "$element" || echo "no $element"
+          done
       - name: Start a microphone
         run: |
           pulseaudio --start --exit-idle-time=-1
@@ -148,7 +153,7 @@ jobs:
           pr-comment: false
       - name: Take photos, preview frames and recordings
         env:
-          GST_DEBUG: "2,appsrc:1,qtmux:6"
+          GST_DEBUG: "2,appsrc:1"
         run: |
           export NSH_CAMERA_OUT="$RUNNER_TEMP/captured"
           mkdir -p "$NSH_CAMERA_OUT"

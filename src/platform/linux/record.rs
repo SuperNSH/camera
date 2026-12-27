@@ -30,32 +30,43 @@ const AAC_ENCODERS: [&str; 3] = ["avenc_aac", "voaacenc", "fdkaacenc"];
 struct H264 {
     element: &'static str,
     pixels: &'static str,
+    packaging: &'static str,
 }
+
+const PARSED: &str = "h264parse";
+// why: h264parse can split one x264enc buffer in two, and mp4mux fails on the half without a PTS.
+const PACKAGED: &str = "video/x-h264,stream-format=avc,alignment=au";
 
 const H264_ENCODERS: [H264; 6] = [
     H264 {
         element: "x264enc",
         pixels: "I420",
+        packaging: PACKAGED,
     },
     H264 {
         element: "openh264enc",
         pixels: "I420",
+        packaging: PARSED,
     },
     H264 {
         element: "vah264enc",
         pixels: "NV12",
+        packaging: PARSED,
     },
     H264 {
         element: "vah264lpenc",
         pixels: "NV12",
+        packaging: PARSED,
     },
     H264 {
         element: "vaapih264enc",
         pixels: "NV12",
+        packaging: PARSED,
     },
     H264 {
         element: "v4l2h264enc",
         pixels: "NV12",
+        packaging: PARSED,
     },
 ];
 
@@ -209,7 +220,9 @@ impl Recorder {
 fn video_encoders() -> Vec<H264> {
     H264_ENCODERS
         .into_iter()
-        .filter(|encoder| installed(encoder.element))
+        .filter(|encoder| {
+            installed(encoder.element) && (encoder.packaging != PARSED || installed(PARSED))
+        })
         .collect()
 }
 
@@ -227,7 +240,7 @@ pub(super) fn check(options: &RecordingOptions) -> Result<(), LinkFailure> {
     {
         return Err(LinkFailure::Orientation);
     }
-    let needed = ["appsrc", "videoconvert", "h264parse", "mp4mux", "filesink"];
+    let needed = ["appsrc", "videoconvert", "mp4mux", "filesink"];
     if !needed.into_iter().all(installed) {
         return Err(LinkFailure::Unavailable);
     }
@@ -355,8 +368,8 @@ fn attempt(
     let pipeline = launch(&format!(
         "mp4mux name=mux ! filesink name=file async=false \
          appsrc name=picture format=time is-live=true ! queue ! videoconvert ! \
-         video/x-raw,format={} ! {} name=encoder ! h264parse name=coded ! queue ! mux. {audio}",
-        encoder.pixels, encoder.element
+         video/x-raw,format={} ! {} name=encoder ! {} ! queue name=coded ! mux. {audio}",
+        encoder.pixels, encoder.element, encoder.packaging
     ))?;
     element(&pipeline, "file")?.set_property("location", folder.file());
     tune(&element(&pipeline, "encoder")?, encoder.element, mode);
