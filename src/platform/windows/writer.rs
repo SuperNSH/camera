@@ -182,13 +182,24 @@ mod tests {
         Win32::Media::MediaFoundation::{
             IMF2DBuffer, MF_MT_SUBTYPE, MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING,
             MF_SOURCE_READER_FIRST_AUDIO_STREAM, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
-            MFCreateSourceReaderFromURL,
+            MF_SOURCE_READERF_ENDOFSTREAM, MFCreateSourceReaderFromURL,
         },
         core::Interface,
     };
 
     use super::*;
     use crate::platform::windows::media::{Runtime, unpack};
+
+    #[test]
+    fn a_recording_that_got_no_sound_is_still_a_movie() {
+        let _runtime = Runtime::start().expect("Media Foundation");
+        let writer = Mp4Writer::new(640, 480, 30, true).expect("writer");
+        writer
+            .write_video(&vec![0; 640 * 480 * 4], 0, TICKS_PER_SECOND / 30)
+            .expect("video");
+        let data = writer.finish().expect("finish");
+        assert_eq!(&data[4..8], b"ftyp");
+    }
 
     #[test]
     fn generated_frames_and_sound_become_an_mp4_with_h264_and_aac() {
@@ -255,9 +266,15 @@ mod tests {
 
             let mut decoded = None;
             while decoded.is_none() {
+                let mut flags = 0;
                 reader
-                    .ReadSample(video, 0, None, None, None, Some(&mut decoded))
+                    .ReadSample(video, 0, None, Some(&mut flags), None, Some(&mut decoded))
                     .expect("read");
+                assert_eq!(
+                    flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32,
+                    0,
+                    "no frame"
+                );
             }
             let buffer = decoded
                 .expect("a frame")
