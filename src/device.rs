@@ -83,6 +83,9 @@ impl CameraDevice {
             if rules.recording_active {
                 return Err(CameraError::new(ErrorKind::InProgress));
             }
+            if options.audio && !cfg!(feature = "microphone") {
+                return Err(CameraError::new(ErrorKind::NotAvailable));
+            }
             rules.recording_active = true;
         }
         match self.shared.backend.start_recording(options) {

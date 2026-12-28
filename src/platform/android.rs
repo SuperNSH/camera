@@ -170,6 +170,7 @@ impl ScriptedLink {
         self.lock().request_permission = Some(permission);
     }
 
+    #[cfg(feature = "microphone")]
     pub fn set_mic_permission(&self, permission: LinkPermission) {
         self.lock().mic_permission = Some(permission);
     }
@@ -647,6 +648,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "microphone")]
     #[test]
     fn declined_mic_probe_fails_audio_recording() {
         let (link, camera) = scripted_camera();
@@ -665,6 +667,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "microphone")]
     #[test]
     fn audio_permission_failure_maps_to_mic_permission_denied() {
         let (link, camera) = scripted_camera();
@@ -899,6 +902,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "microphone")]
     #[test]
     fn an_undetermined_microphone_starts_no_recording_with_audio() {
         let (link, camera) = scripted_camera();
