@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.6.1] - 2026-12-28
+
+- New Cargo feature `microphone`, on by default. With `default-features = false` an app declares no microphone usage text, entitlement or Android permission, and a recording with audio answers `ERR_CAMERA_NOT_AVAILABLE`.
+- The macOS checks passed locally on 2026-12-28 while GitHub's macOS runners were busy.
+
 ## [0.6.0] - 2026-12-28
 
 - Real cameras on macOS, iOS, Android, Windows and Linux: the camera list, live preview, photos, and MP4 recording with sound. Until now every call answered `ERR_CAMERA_NOT_AVAILABLE`.
