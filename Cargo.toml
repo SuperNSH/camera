@@ -19,20 +19,33 @@ include = [
     "/tsx/**",
 ]
 
+[features]
+default = ["microphone"]
+microphone = []
+
 [package.metadata.nsh.ios.infoPlist]
 NSCameraUsageDescription = "Take photos and record video with the camera."
-NSMicrophoneUsageDescription = "Record audio with the microphone."
 
 [package.metadata.nsh.macos.infoPlist]
 NSCameraUsageDescription = "Take photos and record video with the camera."
-NSMicrophoneUsageDescription = "Record audio with the microphone."
 
 [package.metadata.nsh.macos.entitlements]
 "com.apple.security.device.camera" = true
-"com.apple.security.device.audio-input" = true
 
 [package.metadata.nsh.android]
-permissions = ["android.permission.CAMERA", "android.permission.RECORD_AUDIO"]
+permissions = ["android.permission.CAMERA"]
+
+[package.metadata.nsh.features.microphone.ios.infoPlist]
+NSMicrophoneUsageDescription = "Record audio with the microphone."
+
+[package.metadata.nsh.features.microphone.macos.infoPlist]
+NSMicrophoneUsageDescription = "Record audio with the microphone."
+
+[package.metadata.nsh.features.microphone.macos.entitlements]
+"com.apple.security.device.audio-input" = true
+
+[package.metadata.nsh.features.microphone.android]
+permissions = ["android.permission.RECORD_AUDIO"]
 
 [workspace]
 exclude = ["examples"]

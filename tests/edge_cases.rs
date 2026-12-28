@@ -85,6 +85,30 @@ fn device_busy_reports_device_busy() {
     assert_eq!(error.code(), "ERR_CAMERA_DEVICE_BUSY");
 }
 
+#[cfg(not(feature = "microphone"))]
+#[test]
+fn audio_is_refused_without_the_microphone_feature() {
+    let (camera, backend) = scripted_camera();
+    let device = open_back(&camera);
+    backend.deny_microphone();
+
+    let with_audio = RecordingOptions {
+        audio: true,
+        ..RecordingOptions::default()
+    };
+    let error = device
+        .start_recording(&with_audio)
+        .err()
+        .expect("no microphone in this build");
+    assert_eq!(error.code(), "ERR_CAMERA_NOT_AVAILABLE");
+
+    let session = device
+        .start_recording(&RecordingOptions::default())
+        .expect("starts without audio");
+    session.stop().expect("stops without audio");
+}
+
+#[cfg(feature = "microphone")]
 #[test]
 fn mic_permission_denied_fails_recording_with_audio() {
     let (camera, backend) = scripted_camera();

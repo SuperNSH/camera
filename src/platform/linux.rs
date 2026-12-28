@@ -214,6 +214,7 @@ impl ScriptedLink {
         self.lock().request_permission = permission;
     }
 
+    #[cfg(feature = "microphone")]
     pub fn set_mic_permission(&self, permission: LinkPermission) {
         self.lock().mic_permission = permission;
     }
@@ -614,6 +615,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "microphone")]
     #[test]
     fn mic_probe_rides_only_on_audio_recordings() {
         let link = Arc::new(ScriptedLink::new());
@@ -634,6 +636,7 @@ mod tests {
         assert_eq!(err.kind(), ErrorKind::FormatUnsupported);
     }
 
+    #[cfg(feature = "microphone")]
     #[test]
     fn start_recording_audio_permission_maps_to_mic_permission_denied() {
         let link = Arc::new(ScriptedLink::new());
