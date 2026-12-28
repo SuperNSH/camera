@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.0] - 2026-12-28
+
+- Real cameras on macOS, iOS, Android, Windows and Linux: the camera list, live preview, photos, and MP4 recording with sound. Until now every call answered `ERR_CAMERA_NOT_AVAILABLE`.
+- `Camera::new()` uses the platform's camera. `LinuxBackend::system()`, `WindowsBackend::system()` and `AndroidBackend::system()` are new.
+- A device, preview or recording that is dropped without closing releases the camera.
+- TSX: camera calls no longer block the engine thread.
+- Linux builds need the GStreamer development packages; recording also needs an H.264 and an AAC encoder. Android builds need the Android SDK and a JDK.
+- Not built: capture on the web, the camera portal for sandboxed Linux apps, and HEIF photos on Linux.
+- Tested on an Android 15 phone, Android emulators, and virtual cameras on Linux and Windows. Not tested yet with a camera on a Mac, an iPhone or iPad, or a USB webcam on Windows or Linux.
+- The macOS Rust job's commands passed locally on 2026-12-28 while GitHub's macOS runners were busy.
+
 ## [0.5.0] - 2026-12-27
 
 - Require NSH 0.11.1.
