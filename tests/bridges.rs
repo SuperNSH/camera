@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
-use nsh_camera::{AndroidBackend, AppleBackend, Camera, CameraId, LinuxBackend, WindowsBackend};
+use nsh_camera::{
+    AndroidBackend, AppleBackend, Camera, CameraId, LinuxBackend, UnsupportedBackend,
+    WindowsBackend,
+};
 
 fn assert_unwired_reports_not_available(camera: &Camera) {
     let error = camera
@@ -43,6 +46,24 @@ fn windows_bridge_reports_not_available() {
     assert_unwired_reports_not_available(&camera);
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_bridge_answers_every_call_on_a_machine_without_that_camera() {
+    let camera = Camera::with_backend(Arc::new(WindowsBackend::system()));
+
+    camera
+        .permission()
+        .expect("the privacy setting can be read");
+    let devices = camera.devices().expect("cameras can be listed");
+    assert!(devices.iter().all(|info| !info.id.0.is_empty()));
+
+    let error = camera
+        .open(&CameraId("no such camera".to_string()))
+        .err()
+        .expect("open an unknown id");
+    assert_eq!(error.code(), "ERR_CAMERA_NOT_AVAILABLE");
+}
+
 #[test]
 fn linux_bridge_reports_not_available() {
     let camera = Camera::with_backend(Arc::new(LinuxBackend::new()));
@@ -50,8 +71,8 @@ fn linux_bridge_reports_not_available() {
 }
 
 #[test]
-fn unsupported_default_backend_reports_not_available() {
-    let camera = Camera::new();
+fn unsupported_backend_reports_not_available() {
+    let camera = Camera::with_backend(Arc::new(UnsupportedBackend));
 
     let error = camera
         .permission()

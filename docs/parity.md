@@ -31,7 +31,7 @@ Rust names are in `src/`. TypeScript names are in `tsx/`. Rust tests are in `tes
 | `lockCaptureOrientation([orientation])` / `unlockCaptureOrientation()` | `RecordingOptions.orientation` | `recordingOptions.orientation` | Done. Honored where the platform can; `ERR_CAMERA_ORIENTATION_UNSUPPORTED` at recording start where it cannot (desktop) | `orientation_lock_platform_cannot_honor_is_orientation_unsupported` |
 | `getMaxZoomLevel()` / `getMinZoomLevel()` / `setZoomLevel(zoom)` | not in the API | not in the API | Not covered. Nothing is wired to scale the lens | none |
 | `setVideoStabilizationMode(mode)` / `getSupportedVideoStabilizationModes()` | not in the API | not in the API | Not covered. A capture-session configuration the seams do not carry | none |
-| `isZeroShutterLagSupported()` / `setZeroShutterLagEnabled(enabled)` | not in the API | not in the API | Not covered. An Android capture mode that needs CameraX wired | none |
+| `isZeroShutterLagSupported()` / `setZeroShutterLagEnabled(enabled)` | not in the API | not in the API | Not covered. An Android capture mode that is not in the API | none |
 | `setFlashMode(mode)` | not in the API | not in the API | Not covered. A hardware control with no wired native backend | none |
 | `setExposureMode()` / `setExposurePoint()` / `getMinExposureOffset()` / `getMaxExposureOffset()` / `getExposureOffsetStepSize()` / `setExposureOffset()` | not in the API | not in the API | Not covered. Manual capture controls wait for a native backend | none |
 | `setFocusMode()` / `setFocusPoint()` | not in the API | not in the API | Not covered. The same | none |
@@ -112,10 +112,10 @@ The federated interface in `camera_platform_interface`; the app-facing rows abov
 
 | reference API | Rust | TypeScript | Status | Covered by |
 |---|---|---|---|---|
-| `camera_android` — classic Camera2 over a method channel | not ported | not ported | Not covered. The Android bridge follows the brief's CameraX path; the classic implementation is not ported | none |
-| `camera_android_camerax` — CameraX, the brief's recommended Android path | the Android link seam, `src/platform/` | the same seam, through `tsx/` | Platform only. The unwired bridge resolves `ERR_CAMERA_NOT_AVAILABLE` everywhere until the native backend lands | `android_bridge_reports_not_available` (`bridges.rs`) |
-| `camera_avfoundation` — iOS and macOS AVFoundation | the Apple link seam | the same seam, through `tsx/` | Platform only. Unwired, as above | `apple_bridge_reports_not_available` (`bridges.rs`) |
-| `camera_windows` — Media Foundation | the Windows link seam, through nokhwa | the same seam, through `tsx/` | Platform only. Unwired, as above | `windows_bridge_reports_not_available` (`bridges.rs`) |
+| `camera_android` — classic Camera2 over a method channel | the Android link seam, `src/platform/` | the same seam, through `tsx/` | Platform only. Camera2 is what the crate uses; none of the plugin's code is ported | the `android-camera` CI job |
+| `camera_android_camerax` — CameraX, the brief's recommended Android path | not used | not used | Not covered. NSH resolves no Maven dependencies, so the crate uses Camera2 (see `decisions.md`) | none |
+| `camera_avfoundation` — iOS and macOS AVFoundation | `AppleBackend::system()`, `src/platform/apple/` | the same, through `tsx/rust.ts` | Platform only. Wired. Builds and passes tests in CI. Not yet tried on a real device | tests in `platform/apple/`, `writer_tests.rs` |
+| `camera_windows` — Media Foundation | `WindowsBackend::system()`, `src/platform/windows/` | the same, through `tsx/rust.ts` | Platform only. Wired. Builds and passes tests in CI. Not yet tried on a real device | `tests/windows-camera/`, tests in `platform/windows/` |
 | `camera_web` — getUserMedia; `NotAllowedError`, `NotFoundError`, `NotReadableError`, `OverconstrainedError` | not in the API | not in the API | Not covered. Web is out of scope per the brief. Its failure modes map onto our codes in [goals.md](goals.md) | none |
 | not in either reference | the Linux link seam, through nokhwa | the same seam, through `tsx/` | Platform only. Unwired, as above | `linux_bridge_reports_not_available` (`bridges.rs`) |
 

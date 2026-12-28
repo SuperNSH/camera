@@ -81,50 +81,48 @@ impl Handles {
     }
 }
 
-#[class]
-pub struct NativeCamera {
+struct Shared {
     camera: Camera,
     handles: Mutex<Handles>,
 }
 
 #[class]
+pub struct NativeCamera {
+    shared: Arc<Shared>,
+}
+
+#[class]
 impl NativeCamera {
     pub fn new() -> NativeCamera {
-        NativeCamera {
-            camera: Camera::new(),
-            handles: Mutex::new(Handles::default()),
-        }
+        NativeCamera::over(Camera::new())
     }
 
     pub async fn permission(this: Instance<Self>) -> Result<String, JsError> {
-        let state = this
-            .with(|native| native.camera.permission())
-            .map_err(into_js)?;
+        let shared = this.with(NativeCamera::shared);
+        let state = off_thread(move || shared.camera.permission()).await?;
         Ok(permission_name(state).to_owned())
     }
 
     pub async fn request_permission(this: Instance<Self>) -> Result<String, JsError> {
-        let state = this
-            .with(|native| native.camera.request_permission())
-            .map_err(into_js)?;
+        let shared = this.with(NativeCamera::shared);
+        let state = off_thread(move || shared.camera.request_permission()).await?;
         Ok(permission_name(state).to_owned())
     }
 
     pub async fn devices(this: Instance<Self>) -> Result<Vec<NativeCameraInfo>, JsError> {
-        let found = this
-            .with(|native| native.camera.devices())
-            .map_err(into_js)?;
+        let shared = this.with(NativeCamera::shared);
+        let found = off_thread(move || shared.camera.devices()).await?;
         Ok(found.into_iter().map(native_info).collect())
     }
 
     pub async fn open(this: Instance<Self>, id: String) -> Result<u32, JsError> {
-        this.with(|native| {
-            let device = native.camera.open(&CameraId(id)).map_err(into_js)?;
-            let mut handles = native.handles();
-            let handle = handles.next_handle();
-            handles.devices.insert(handle, Arc::new(device));
-            Ok::<u32, JsError>(handle)
-        })
+        let shared = this.with(NativeCamera::shared);
+        let opener = Arc::clone(&shared);
+        let device = off_thread(move || opener.camera.open(&CameraId(id))).await?;
+        let mut handles = shared.handles();
+        let handle = handles.next_handle();
+        handles.devices.insert(handle, Arc::new(device));
+        Ok(handle)
     }
 
     pub async fn capture_photo(
@@ -132,31 +130,32 @@ impl NativeCamera {
         device: u32,
         options: Option<NativePhotoOptions>,
     ) -> Result<NativePhoto, JsError> {
-        let device = this.with(|native| native.device(device))?;
+        let device = this.with(|native| native.shared.device(device))?;
         let options = to_photo_options(options.unwrap_or_default())?;
-        let photo = device.capture_photo(&options).map_err(into_js)?;
+        let photo = off_thread(move || device.capture_photo(&options)).await?;
         Ok(native_photo(photo))
     }
 
     pub async fn start_preview(this: Instance<Self>, device: u32) -> Result<u32, JsError> {
-        let found = this.with(|native| native.device(device))?;
-        let preview = found.start_preview().map_err(into_js)?;
-        Ok(this.with(|native| {
-            let mut handles = native.handles();
-            let handle = handles.next_handle();
-            handles.previews.insert(handle, Arc::new(preview));
-            handle
-        }))
+        let shared = this.with(NativeCamera::shared);
+        let found = shared.device(device)?;
+        let preview = off_thread(move || found.start_preview()).await?;
+        let mut handles = shared.handles();
+        let handle = handles.next_handle();
+        handles.previews.insert(handle, Arc::new(preview));
+        Ok(handle)
     }
 
     pub async fn next_frame(this: Instance<Self>, preview: u32) -> Result<NativeFrame, JsError> {
-        let preview = this.with(|native| native.preview(preview))?;
-        Ok(native_frame(preview.next_frame().map_err(into_js)?))
+        let preview = this.with(|native| native.shared.preview(preview))?;
+        Ok(native_frame(
+            off_thread(move || preview.next_frame()).await?,
+        ))
     }
 
     pub async fn close_preview(this: Instance<Self>, preview: u32) -> Result<(), JsError> {
-        let preview = this.with(|native| native.preview(preview))?;
-        preview.close().map_err(into_js)
+        let preview = this.with(|native| native.shared.preview(preview))?;
+        off_thread(move || preview.close()).await
     }
 
     pub async fn start_recording(
@@ -164,16 +163,14 @@ impl NativeCamera {
         device: u32,
         options: Option<NativeRecordingOptions>,
     ) -> Result<NativeRecordingStart, JsError> {
-        let found = this.with(|native| native.device(device))?;
+        let shared = this.with(NativeCamera::shared);
+        let found = shared.device(device)?;
         let options = to_recording_options(options.unwrap_or_default())?;
-        let session = found.start_recording(&options).map_err(into_js)?;
+        let session = off_thread(move || found.start_recording(&options)).await?;
         let orientation = orientation_name(session.orientation()).to_owned();
-        let handle = this.with(|native| {
-            let mut handles = native.handles();
-            let handle = handles.next_handle();
-            handles.recordings.insert(handle, Arc::new(session));
-            handle
-        });
+        let mut handles = shared.handles();
+        let handle = handles.next_handle();
+        handles.recordings.insert(handle, Arc::new(session));
         Ok(NativeRecordingStart {
             handle,
             orientation,
@@ -184,7 +181,7 @@ impl NativeCamera {
         this: Instance<Self>,
         recording: u32,
     ) -> Result<String, JsError> {
-        let session = this.with(|native| native.recording(recording))?;
+        let session = this.with(|native| native.shared.recording(recording))?;
         Ok(orientation_name(session.orientation()).to_owned())
     }
 
@@ -192,22 +189,37 @@ impl NativeCamera {
         this: Instance<Self>,
         recording: u32,
     ) -> Result<NativeRecording, JsError> {
-        let session = this.with(|native| native.recording(recording))?;
-        Ok(native_recording(session.stop().map_err(into_js)?))
+        let session = this.with(|native| native.shared.recording(recording))?;
+        Ok(native_recording(off_thread(move || session.stop()).await?))
     }
 
     pub async fn cancel_recording(this: Instance<Self>, recording: u32) -> Result<(), JsError> {
-        let session = this.with(|native| native.recording(recording))?;
-        session.cancel().map_err(into_js)
+        let session = this.with(|native| native.shared.recording(recording))?;
+        off_thread(move || session.cancel()).await
     }
 
     pub async fn close_device(this: Instance<Self>, device: u32) -> Result<(), JsError> {
-        let device = this.with(|native| native.device(device))?;
-        device.close().map_err(into_js)
+        let device = this.with(|native| native.shared.device(device))?;
+        off_thread(move || device.close()).await
     }
 }
 
 impl NativeCamera {
+    fn over(camera: Camera) -> NativeCamera {
+        NativeCamera {
+            shared: Arc::new(Shared {
+                camera,
+                handles: Mutex::new(Handles::default()),
+            }),
+        }
+    }
+
+    fn shared(&self) -> Arc<Shared> {
+        Arc::clone(&self.shared)
+    }
+}
+
+impl Shared {
     fn handles(&self) -> MutexGuard<'_, Handles> {
         self.handles.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -241,6 +253,21 @@ impl Default for NativeCamera {
     fn default() -> Self {
         Self::new()
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn off_thread<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, CameraError> + Send + 'static,
+) -> Result<T, JsError> {
+    blocking(work)
+        .await
+        .unwrap_or_else(|_| Err(CameraError::new(ErrorKind::Backend)))
+        .map_err(into_js)
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn off_thread<T>(work: impl FnOnce() -> Result<T, CameraError>) -> Result<T, JsError> {
+    work().map_err(into_js)
 }
 
 fn into_js(error: CameraError) -> JsError {
@@ -522,14 +549,34 @@ mod tests {
         assert_eq!(info.position, "front");
     }
 
+    fn run<T>(future: impl Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("a runtime")
+            .block_on(future)
+    }
+
+    #[test]
+    fn a_blocking_call_runs_off_the_calling_thread() {
+        let caller = std::thread::current().id();
+        let worker = run(off_thread(|| Ok(std::thread::current().id())));
+        assert_ne!(worker.expect("the call resolves"), caller);
+    }
+
+    #[test]
+    fn a_panicking_call_still_resolves() {
+        let answer: Result<(), JsError> = run(off_thread(|| panic!("the platform call panicked")));
+        assert_eq!(
+            answer.unwrap_err(),
+            into_js(CameraError::new(ErrorKind::Backend))
+        );
+    }
+
     #[test]
     fn a_handle_nobody_opened_is_an_invalid_argument() {
-        let native = NativeCamera {
-            camera: Camera::new(),
-            handles: Mutex::new(Handles::default()),
-        };
-        assert_eq!(native.device(7).err(), Some(unknown_handle()));
-        assert_eq!(native.preview(7).err(), Some(unknown_handle()));
-        assert_eq!(native.recording(7).err(), Some(unknown_handle()));
+        let native = NativeCamera::new();
+        assert_eq!(native.shared.device(7).err(), Some(unknown_handle()));
+        assert_eq!(native.shared.preview(7).err(), Some(unknown_handle()));
+        assert_eq!(native.shared.recording(7).err(), Some(unknown_handle()));
     }
 }

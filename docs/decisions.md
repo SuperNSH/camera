@@ -8,23 +8,46 @@ The crate package lives at the root: `Cargo.toml`, `src/`, `tests/`, `tsx/` and 
 
 Consequence: two test suites, one per side, and CI gates both. Every rule in `docs/goals.md` is proven twice, once in Rust and once in TypeScript.
 
-## The crate depends on nsh-core only
+## The crate depends on nsh-core and each platform's own bindings
 
-One dependency, `nsh-core = "0.11.1"`, for the TSX binding below: no `nokhwa`, no `objc2`, no JNI. `docs/brief.md`'s rule is that a version is checked on the registry before it is pinned, and a native backend built on unverified dependencies would be unwritable.
+`nsh-core = "0.11.1"` for the TSX binding below. Platform crates are target dependencies, so a build only compiles its own. Apple uses the `objc2` family. Android uses `jni`, `ndk-context` and `nsh-platform-android`.
 
-Consequence: `src/platform/` holds link-layer seams, one per platform, and every unwired link resolves `ERR_CAMERA_NOT_AVAILABLE` everywhere. The whole contract — exactly-once, the 14 codes, the edge cases — ships testable through the fake backend, and a native backend later drops in behind its seam without changing a rule.
+`src/platform/` holds one link-layer seam per platform, so the scripted tests run on every host. `new()` on a platform backend is unwired and answers `ERR_CAMERA_NOT_AVAILABLE`; `default_backend()` picks the wired one for the target.
 
-## The native TSX binding is wired, over an unwired crate
+## Apple records with AVAssetWriter
 
-`native.rs` exposes `#[native_module("nsh-camera/native")]` with a `NativeCamera` `#[class]`, on the plain-value rule of the qr-code crate: plain arguments, plain results, rejections that carry a `code`. The earlier note deferred it because devices, previews and recordings are handles and frames are bytes; with `nsh-core` 0.8.1 in hand the design is: the class keeps open devices, previews and recordings in a handle table, TSX holds the numbers, and bytes cross as `Vec<u8>` / `Uint8Array`. A closed handle stays in the table, so a second call is `ERR_CAMERA_ALREADY_RESOLVED` from the device and not an unknown handle. `tsx/rust.ts` is `rustBackend()` over it, `nsh.json` exports `nsh-camera/rust`, and `asCameraError` reads the `code` a native rejection carries. Because every platform link is still unwired, the crate answers `ERR_CAMERA_NOT_AVAILABLE` through it on every target; `examples/tsx-app/tests/rust.test.tsx` checks that code survives the crossing. TypeScript's `RecordingSession.orientation()` is synchronous and the crate's answer is not, so `rustBackend()` returns the last orientation the crate reported and refreshes it in the background: it can lag one call behind a turn.
+Preview frames and the recording come from the same video output, and `AVAssetWriter` writes the movie, so both can run at once. While recording, a photo at another resolution is `ERR_CAMERA_FORMAT_UNSUPPORTED`, because changing the format would end the movie. iOS rotation uses the older `videoOrientation` calls because NSH runs on iOS 15.
+
+## Windows captures with Media Foundation
+
+An `IMFSourceReader` on its own thread gives the frames, WIC encodes photos, `IMFSinkWriter` writes the recording and WASAPI reads the microphone, all through the `windows` crate. nokhwa is not used: it does not record MP4 or capture sound.
+
+- A second open of a camera already open in this process is `ERR_CAMERA_DEVICE_BUSY`.
+- There is no prompt for desktop apps, so the permission is read from the privacy switches in the registry. A per-package switch is not read; `open()` reports it.
+- A camera does not turn. It reports `landscape-left`, as on a Mac, and no other orientation can be locked.
+- While recording, a photo at another resolution is `ERR_CAMERA_FORMAT_UNSUPPORTED`, because changing the format would end the movie.
+- The writer's temporary file is deleted when the recording is stopped, cancelled or dropped.
+- The test camera is a media source registered with `MFCreateVirtualCamera`. It runs on the Windows 11 arm64 runner only, because Windows Server answers "access denied" when it starts.
+
+## The native TSX binding is wired
+
+`native.rs` exposes `#[native_module("nsh-camera/native")]` with a `NativeCamera` `#[class]`, on the plain-value rule of the qr-code crate: plain arguments, plain results, rejections that carry a `code`. The earlier note deferred it because devices, previews and recordings are handles and frames are bytes; with `nsh-core` 0.8.1 in hand the design is: the class keeps open devices, previews and recordings in a handle table, TSX holds the numbers, and bytes cross as `Vec<u8>` / `Uint8Array`. A closed handle stays in the table, so a second call is `ERR_CAMERA_ALREADY_RESOLVED` from the device and not an unknown handle. `tsx/rust.ts` is `rustBackend()` over it, `nsh.json` exports `nsh-camera/rust`, and `asCameraError` reads the `code` a native rejection carries. `examples/tsx-app/tests/rust.test.tsx` checks that codes survive the crossing. TypeScript's `RecordingSession.orientation()` is synchronous and the crate's answer is not, so `rustBackend()` returns the last orientation the crate reported and refreshes it in the background: it can lag one call behind a turn.
 
 CI run 47923602251 ran this code and its tests (`native.rs` unit tests, `tests/rust.test.tsx`, the two `asCameraError` tests in `errors.test.tsx`); the `rust` and `typescript` jobs passed.
 
 ## Rust calls are synchronous; TypeScript wraps them in Promises
 
-The Rust API is synchronous and non-blocking: every call returns an answer, a coded error or a cancel, never a wait. TypeScript wraps the same calls in Promises, so the TSX surface is awaitable the way every NSH package is.
+The Rust API is synchronous. A call may block while the platform works, always with a bounded wait, and then returns an answer, a coded error or a cancel. TypeScript wraps the same calls in Promises. The native binding runs each blocking call on NSH's blocking threads, so the engine thread never waits for the camera.
+
+`request_permission()` waits up to 60 seconds for the user's answer on a worker thread. On the main thread it cannot wait, because the prompt needs that thread: it shows the prompt and returns `NotDetermined` at once.
+
+`next_frame()` waits up to one second for a frame. Frames are tightly packed RGBA8, top row first, and the newest one wins.
 
 The semantics are identical on both sides — exactly-once, the same codes, the same sentences. A behavior change lands in both, with a test in both; the same rule is in AGENTS.md.
+
+## Dropping a handle releases the camera
+
+Dropping a device, a preview or a recording without closing it releases it: a preview closes, a recording is cancelled, and the device closes when its last recording is gone. The shared layer does this, so every backend gets it.
 
 ## Error codes follow the org scheme
 
@@ -50,13 +73,21 @@ Flutter's guard is the model: `startRecording` called twice throws `A video reco
 
 The running session resolves at the first of `stop()` or `cancel()`. A later `stop()`, a later `cancel()`, and a `cancel()` after a failed `stop()` all resolve `ERR_CAMERA_ALREADY_RESOLVED`. One session, one resolution.
 
+## Android uses Camera2 and MediaRecorder
+
+NSH resolves no Maven dependency and an app must not edit Gradle files, so CameraX would mean vendoring its whole dependency tree. Camera2 and `MediaRecorder` are part of the system and write H.264 and AAC into MP4. The NDK camera has no MP4 recorder.
+
+`build.rs` compiles the Java in `android/src` for Android targets and the library loads it at run time, so no binary is committed.
+
+Android reports "never asked" and "refused once" alike, so the crate remembers a refusal. Orientation is the display's rotation, so an app locked to portrait reports portrait. When the last activity stops, the camera is released and a running recording is deleted.
+
 ## Web stays out of scope
 
 `docs/brief.md` names no web camera option. `camera_web` exists in the Flutter reference, but the brief's recommended path — nokhwa on desktop, CameraX and AVFoundation behind one native trait per platform — has no web, so there is no web backend and no web surface here. `camera_web` is enumerated in `docs/parity.md` only to say Not covered.
 
 ## Versions
 
-Nothing external is pinned this release. The nokhwa, CameraX and AVFoundation wrappers stay unpinned until checked on the registry, as `docs/brief.md` requires; versions and licences are unverified until then.
+Each platform's crates are checked on the registry before they are pinned, as `docs/brief.md` requires. Apple: `objc2` 0.6 with the 0.3 framework crates. Android: `jni` 0.22.4, `ndk-context` 0.1.1 and `nsh-platform-android` 0.11.1.
 
 The NSH relationship is settled, per `.refs/nsh`: TSX apps import `"nsh"` (`mount`, `signal`, `Text`, `View`) and `"nsh/test"` (`test`, `expect`), and this package follows biometrics' consumption pattern. CI installs NSH with the same installer biometrics uses, at 0.10.1 (0.10.0 earlier on 2026-12-18; 0.9.0 since 2026-12-09; 0.8.1 since the unified layout migration on 2026-12-08; 0.8.0 before).
 

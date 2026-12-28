@@ -5,7 +5,7 @@ use crate::{
     device::CameraDevice,
     error::{CameraError, ErrorKind},
     options::{CameraId, CameraInfo, PermissionState},
-    platform::UnsupportedBackend,
+    platform,
 };
 
 pub struct Camera {
@@ -14,7 +14,7 @@ pub struct Camera {
 
 impl Camera {
     pub fn new() -> Self {
-        Self::with_backend(Arc::new(UnsupportedBackend))
+        Self::with_backend(platform::default_backend())
     }
 
     pub fn with_backend(backend: Arc<dyn Backend>) -> Self {

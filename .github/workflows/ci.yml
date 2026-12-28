@@ -84,6 +84,141 @@ jobs:
         if: runner.os == 'macOS'
         run: cargo clippy -p nsh-camera --target aarch64-apple-ios --target aarch64-apple-ios-sim --all-features -- -D warnings
 
+  linux-capture:
+    name: real capture (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NSH_CAMERA_RAW: /dev/video10
+      NSH_CAMERA_MJPG: /dev/video11
+      NSH_CAMERA_VIVID: /dev/video20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+      - name: Install Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y linux-modules-extra-$(uname -r) || echo "no extra modules package for $(uname -r)"
+          sudo apt-get install -y $LINUX_PACKAGES linux-headers-$(uname -r) \
+            gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad \
+            gstreamer1.0-plugins-ugly gstreamer1.0-libav gstreamer1.0-pulseaudio pulseaudio pulseaudio-utils v4l-utils ffmpeg
+      - name: Load the virtual cameras
+        run: |
+          git init -q "$RUNNER_TEMP/v4l2loopback"
+          cd "$RUNNER_TEMP/v4l2loopback"
+          git fetch -q --depth 1 https://github.com/v4l2loopback/v4l2loopback 0f9ee86760b7f2bea174b7e3e7a1d38845da0ab4
+          git checkout -q FETCH_HEAD
+          make
+          uname -r
+          find /lib/modules/$(uname -r) -name '*videodev*' -o -name '*vivid*' -o -name '*v4l2*'
+          sudo modprobe videodev
+          sudo insmod ./v4l2loopback.ko devices=2 video_nr=10,11 card_label=raw,mjpg exclusive_caps=1,1
+          sudo modprobe vivid n_devs=1 node_types=0x1 num_inputs=1 input_types=0 vid_cap_nr=20
+          sudo udevadm settle
+          sudo chmod 666 /dev/video*
+      - name: Feed them a moving test pattern
+        run: |
+          feed() {
+            nohup ffmpeg -nostdin -loglevel warning -re -f lavfi -i testsrc2=size=640x480:rate=30 "${@:3}" -f v4l2 "$2" > "$RUNNER_TEMP/feed-$1.log" 2>&1 &
+          }
+          feed raw "$NSH_CAMERA_RAW" -pix_fmt yuyv422
+          feed mjpg "$NSH_CAMERA_MJPG" -pix_fmt yuvj420p -c:v mjpeg
+          sleep 3
+          head "$RUNNER_TEMP"/feed-*.log
+          for node in "$NSH_CAMERA_RAW" "$NSH_CAMERA_MJPG" "$NSH_CAMERA_VIVID"; do
+            echo "== $node"
+            v4l2-ctl -d "$node" --list-formats-ext | head -60
+          done
+          pgrep -c ffmpeg | grep -qx 2
+      - name: List the encoders this machine has
+        run: |
+          for element in x264enc openh264enc avenc_aac voaacenc fdkaacenc; do
+            gst-inspect-1.0 --exists "$element" && echo "$element" || echo "no $element"
+          done
+      - name: Start a microphone
+        run: |
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=silence
+          pactl set-default-source silence.monitor
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: linux-capture
+          cache-key-prefix: kache-linux-capture
+          max-size: 2GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
+      - name: Take photos, preview frames and recordings
+        env:
+          GST_DEBUG: "2,appsrc:1"
+        run: |
+          export NSH_CAMERA_OUT="$RUNNER_TEMP/captured"
+          mkdir -p "$NSH_CAMERA_OUT"
+          capture() { cargo test -p nsh-camera --test linux_capture -- --ignored --exact "$1" --nocapture; }
+          capture loopback_cameras_give_photos_frames_and_recordings
+          capture a_vivid_camera_switches_modes_reports_busy_and_unplug
+      - name: Read the files back with ffprobe
+        run: |
+          cd "$RUNNER_TEMP/captured"
+          ls -l
+          streams() { ffprobe -v error -show_entries stream=codec_name,width,height -of csv=p=0 "$1"; }
+          for clip in *.mp4; do
+            echo "== $clip"
+            streams "$clip"
+            streams "$clip" | grep -q '^h264,'
+            test -z "$(ffmpeg -v error -i "$clip" -f null - 2>&1 | tee /dev/stderr)"
+            frames=$(ffprobe -v error -count_frames -select_streams v -show_entries stream=nb_read_frames -of csv=p=0 "$clip")
+            test "$frames" -ge 45
+          done
+          streams raw-sound.mp4 | grep -q '^aac'
+          streams mjpg-sound.mp4 | grep -q '^aac'
+          ! streams raw-silent.mp4 | grep -q '^aac'
+          for photo in *.jpg; do streams "$photo" | grep -q '^mjpeg,640,480'; done
+      - name: Refuse the cameras and see them denied
+        run: |
+          sudo chmod 600 /dev/video*
+          sudo chown root:root /dev/video*
+          cargo test -p nsh-camera --test linux_capture -- --ignored --exact a_camera_this_user_may_not_open_is_denied
+          sudo chmod 666 /dev/video*
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Capture from TSX through the native module
+        working-directory: examples/tsx-app
+        run: |
+          cp ../../scripts/linux-capture.test.tsx tests/linux-capture.test.tsx
+          nsh test
+      - name: Record without a microphone
+        run: |
+          export NSH_CAMERA_OUT="$RUNNER_TEMP/captured"
+          PULSE_SERVER=unix:/nonexistent cargo test -p nsh-camera --test linux_capture -- \
+            --ignored --exact without_a_microphone_a_recording_with_sound_is_not_available
+      - name: Record again with openh264 in place of x264
+        env:
+          GST_DEBUG: "2,appsrc:1"
+        run: |
+          sudo apt-get remove -y gstreamer1.0-plugins-ugly
+          ! gst-inspect-1.0 --exists x264enc
+          gst-inspect-1.0 --exists openh264enc
+          export NSH_CAMERA_OUT="$RUNNER_TEMP/openh264"
+          mkdir -p "$NSH_CAMERA_OUT"
+          cargo test -p nsh-camera --test linux_capture -- --ignored --exact loopback_cameras_give_photos_frames_and_recordings
+          for clip in "$NSH_CAMERA_OUT"/*.mp4; do
+            ffprobe -v error -show_entries stream=codec_name -of csv=p=0 "$clip" | grep -qx h264
+            test -z "$(ffmpeg -v error -i "$clip" -f null - 2>&1 | tee /dev/stderr)"
+          done
+      - name: Refuse to record without an H.264 encoder
+        run: |
+          sudo rm "$(gst-inspect-1.0 openh264enc | awk '$1 == "Filename" { print $2 }')"
+          ! gst-inspect-1.0 --exists openh264enc
+          NSH_CAMERA_OUT="$RUNNER_TEMP/captured" cargo test -p nsh-camera --test linux_capture -- \
+            --ignored --exact without_an_h264_encoder_a_recording_is_format_unsupported
+
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -143,6 +278,105 @@ jobs:
           echo "AR_aarch64_linux_android=$bin/llvm-ar" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
       - run: cargo clippy -p nsh-camera --target ${{ matrix.target }} --all-features -- -D warnings
+
+  windows-camera:
+    name: windows virtual camera
+    # why: windows-latest is Windows Server, which refuses to start a virtual camera with "access denied".
+    runs-on: windows-11-arm
+    timeout-minutes: 45
+    env:
+      CAMERA_CLASS: HKLM\SOFTWARE\Classes\CLSID\{5B0F1C2E-7A4D-4E0B-9A51-3C6E2D7F8A10}\InprocServer32
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: camera-windows-11-arm
+          cache-key-prefix: kache-camera-windows-11-arm
+          max-size: 2GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
+      - run: cargo fmt --manifest-path tests/windows-camera/Cargo.toml --check
+      - run: cargo clippy --manifest-path tests/windows-camera/Cargo.toml --all-targets -- -D warnings
+      # why: the Windows camera service runs as LocalService and only loads media sources registered for the machine.
+      - name: Register the virtual camera
+        shell: pwsh
+        run: |
+          cargo build --manifest-path tests/windows-camera/Cargo.toml
+          $folder = Join-Path $env:ProgramFiles nsh-virtual-camera
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          Copy-Item tests/windows-camera/target/debug/windows_camera.dll $folder
+          reg add $env:CAMERA_CLASS /ve /t REG_SZ /d (Join-Path $folder windows_camera.dll) /f
+          reg add $env:CAMERA_CLASS /v ThreadingModel /t REG_SZ /d Both /f
+      - name: Drive the virtual camera
+        run: cargo test --manifest-path tests/windows-camera/Cargo.toml -- --test-threads=1 --nocapture
+
+  android-camera:
+    name: camera on an Android emulator (API ${{ matrix.api }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+          targets: x86_64-linux-android
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install Linux packages
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES ffmpeg
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # why: kache saves even when a job fails, and GitHub never replaces a saved cache, so it starts after installs.
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: android-camera
+          cache-key-prefix: kache-android-camera
+          max-size: 2GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
+      - name: Package the camera check
+        working-directory: examples/android-camera
+        run: nsh package --target android --abi x86_64 --out "$RUNNER_TEMP/out"
+      - name: Turn on KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Permissions, photos, preview and recording on the emulated camera
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          ram-size: 4096M
+          emulator-boot-timeout: 1200
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back emulated -camera-front emulated
+          script: bash scripts/check-android-camera.sh "$(ls "$RUNNER_TEMP"/out/*.apk)" "$RUNNER_TEMP/camera"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-camera-api${{ matrix.api }}
+          path: ${{ runner.temp }}/camera
+          if-no-files-found: ignore
 
   typescript:
     runs-on: ubuntu-latest
@@ -276,7 +510,7 @@ jobs:
 
   publish:
     name: publish the latest build
-    needs: [format, rust, package, cross-check, typescript, demo]
+    needs: [format, rust, package, cross-check, windows-camera, android-camera, typescript, linux-capture, demo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -332,7 +566,7 @@ jobs:
 
   pages:
     name: deploy the web demo to Pages
-    needs: [format, rust, package, cross-check, typescript, demo]
+    needs: [format, rust, package, cross-check, typescript, linux-capture, demo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -10,7 +10,7 @@ Tests run on both sides: a behavior change lands in both, with a test in both. T
 
 ## Platform scope
 
-Apple through AVFoundation, Android through CameraX, Windows and Linux through nokhwa — as link-layer seams in `src/platform/`. No native backend is wired this release: every unwired link resolves `ERR_CAMERA_NOT_AVAILABLE`, because no capture service exists on this platform until a native backend lands.
+Apple through AVFoundation, Android through Camera2, Windows through Media Foundation and Linux through nokhwa, each behind a link-layer seam in `src/platform/`. `default_backend()` picks the one for the target. Apple, Android and Windows are wired. A platform that is not wired resolves `ERR_CAMERA_NOT_AVAILABLE`.
 
 Web stays out of scope. `docs/brief.md` names no web camera option — `camera_web` exists in the Flutter reference, but the brief's recommended path has no web. It is enumerated in `docs/parity.md` only to say Not covered.
 
@@ -30,6 +30,7 @@ Every implementation, real or fake, honors these rules.
 - An orientation change while recording is not an error: the session keeps running and `orientation()` reports the new value. A locked orientation the platform cannot honor fails the recording at start with `Err(ERR_CAMERA_ORIENTATION_UNSUPPORTED)`.
 - An OS interruption while recording — the app backgrounded, a phone call — surfaces at `stop()` as `Err(ERR_CAMERA_INTERRUPTED)`.
 - A link layer that is not wired resolves `Err(ERR_CAMERA_NOT_AVAILABLE)` everywhere.
+- Android may ask twice: a first decline resolves `Err(ERR_CAMERA_PERMISSION_DENIED)`, and `request_permission()` prompts again. Once Android stops prompting it resolves `Err(ERR_CAMERA_PERMISSION_PERMANENTLY_DENIED)`.
 
 ## The error table
 
@@ -84,18 +85,23 @@ These are the finish conditions, not a status report; `docs/parity.md` tracks wh
 | Every call resolves exactly once, and later calls on a resolved operation get `ERR_CAMERA_ALREADY_RESOLVED` | `tests/exactly_once.rs`; `examples/tsx-app/tests/device.test.tsx` |
 | The reference edge cases behave as mapped above | the edge-case table |
 | Scripted fake and memory backends drive the whole surface without a device | `tests/fake_backend.rs`; `examples/tsx-app/tests/camera.test.tsx` and `examples/tsx-app/tests/device.test.tsx` |
-| Every unwired bridge resolves `ERR_CAMERA_NOT_AVAILABLE` | `tests/bridges.rs`: `apple_bridge_reports_not_available`, `android_bridge_reports_not_available`, `windows_bridge_reports_not_available`, `linux_bridge_reports_not_available`, `unsupported_default_backend_reports_not_available` |
+| Every unwired bridge resolves `ERR_CAMERA_NOT_AVAILABLE` | `tests/bridges.rs`: `apple_bridge_reports_not_available`, `android_bridge_reports_not_available`, `windows_bridge_reports_not_available`, `linux_bridge_reports_not_available`, `unsupported_backend_reports_not_available` |
+| Dropping a device, preview or recording releases it | `tests/release.rs` |
+| The Windows backend lists, takes photos, previews, records MP4, follows the privacy switch and survives unplugging | `tests/windows-camera/` against a virtual camera on the Windows 11 arm64 runner |
+| Windows writes H.264 and AAC into an MP4 and encodes JPEG | `src/platform/windows/writer.rs` and `media.rs` on the Windows runner |
+| The Apple backend lists cameras, refuses an unknown one and writes H.264 and AAC into an MP4 | `src/platform/apple/system.rs` and `writer_tests.rs` on the macOS runner, which has no camera |
+| Android captures, records and survives the background | the `android-camera` CI job on API 30 and 34 emulators |
 | Rust gates and the TypeScript typecheck, build and test pass | `.github/workflows/ci.yml`, which never runs on a developer machine |
 
 ## Non-goals
 
-- Torch and flash: a hardware control with no wired native backend to run it.
-- Zoom: same — nothing is wired to scale the lens.
-- Exposure and focus control: manual capture controls wait for a native backend.
+- Torch and flash: a hardware control the API does not carry.
+- Zoom: the same.
+- Exposure and focus control: cameras use their automatic modes.
 - White balance: the same.
 - Video stabilization: a capture-session configuration the seams do not carry yet.
-- Zero-shutter-lag: an Android capture mode that needs CameraX wired.
-- JPEG quality control: no encoder sits behind the seam yet.
+- Zero-shutter-lag: an Android capture mode the API does not carry.
+- JPEG quality control: the platform's default is used.
 - YUV plane access: frame data stays opaque bytes this release.
 - Preview pause/resume: a preview has `next_frame()` and `close()`; a pause is the app not calling `next_frame()`.
 - Video pause/resume: a session resolves exactly once, and pause/resume would add mid-session states the references disagree on.
@@ -104,10 +110,10 @@ These are the finish conditions, not a status report; `docs/parity.md` tracks wh
 - File-path output: no filesystem in the seam keeps it testable on every runner (see [decisions.md](decisions.md)).
 - Reactive hooks and signals: the surface is commands and one-shot reads; no camera state streams to a view.
 - The `<Camera>` preview widget: a preview view needs the NSH view layer in hand; this release ships the API.
-- Frame processors and worklet threading: frames cross the native boundary as polled `Uint8Array`s now (see [decisions.md](decisions.md)), but no platform delivers any, and a worklet thread is an NSH runtime feature this crate does not add.
+- Frame processors and worklet threading: frames cross the native boundary as polled `Uint8Array`s now (see [decisions.md](decisions.md)), and a worklet thread is an NSH runtime feature this crate does not add.
 - Barcode, depth, location, skia and resizer analyzers: they run on frame data, which stays opaque this release.
 - Web platform: `docs/brief.md` names no web camera option.
-- The native platform backends: AVFoundation, CameraX and nokhwa are not written, and none could be run without a camera. The TSX binding to the crate is wired (see [decisions.md](decisions.md)).
+- Proof on real hardware in CI: the runners have no camera.
 
 ## References
 

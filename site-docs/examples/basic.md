@@ -5,7 +5,7 @@ summary: A screen that asks for permission and takes a photo from a scripted cam
 
 ## Complete screen
 
-These screens run on a scripted camera, because no native capture backend is wired yet.
+These screens run on a scripted camera, so they work without one. Pass `rustBackend()` from `nsh-camera/rust` for the real camera.
 
 ```tsx
 import { mount, signal, Text, View } from "nsh";

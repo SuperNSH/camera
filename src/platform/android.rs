@@ -1,16 +1,31 @@
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 #[cfg(test)]
 use std::sync::{Mutex, MutexGuard, PoisonError};
+
+#[cfg(any(target_os = "android", test))]
+mod convert;
+#[cfg(target_os = "android")]
+mod host;
+#[cfg(any(target_os = "android", test))]
+mod wait;
+#[cfg(any(target_os = "android", test))]
+mod wire;
+
+#[cfg(target_os = "android")]
+pub use host::HostLink;
 
 use crate::backend::{Backend, DeviceBackend, PreviewBackend, RecordingBackend};
 use crate::error::{CameraError, ErrorKind};
 use crate::options::{
     CameraId, CameraInfo, Frame, Orientation, PermissionState, Photo, PhotoOptions, Recording,
-    RecordingOptions,
+    RecordingOptions, Resolution,
 };
 
-pub trait CameraXLink: Send + Sync {
+pub trait CameraLink: Send + Sync {
     fn permission_probe(&self) -> LinkPermission;
     fn request_permission(&self) -> LinkPermission;
     fn mic_permission_probe(&self) -> LinkPermission;
@@ -19,6 +34,7 @@ pub trait CameraXLink: Send + Sync {
     fn capture_photo(&self, options: &PhotoOptions) -> Result<Photo, LinkFailure>;
     fn start_preview(&self) -> Result<(), LinkFailure>;
     fn next_frame(&self) -> Result<Frame, LinkFailure>;
+    fn stop_preview(&self) -> Result<(), LinkFailure>;
     fn start_recording(&self, options: &RecordingOptions) -> Result<(), LinkFailure>;
     fn recording_orientation(&self) -> Orientation;
     fn stop_recording(&self) -> Result<Recording, LinkFailure>;
@@ -29,9 +45,11 @@ pub trait CameraXLink: Send + Sync {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LinkPermission {
     Granted,
+    NotDetermined,
     DeclinedOnce,
     DeclinedPermanently,
     Restricted,
+    Failed,
     Unavailable,
 }
 
@@ -43,12 +61,14 @@ pub enum LinkFailure {
     Format,
     Orientation,
     Interrupted,
+    Permission,
+    Failed,
     Unavailable,
 }
 
 pub struct NullLink;
 
-impl CameraXLink for NullLink {
+impl CameraLink for NullLink {
     fn permission_probe(&self) -> LinkPermission {
         LinkPermission::Unavailable
     }
@@ -78,6 +98,10 @@ impl CameraXLink for NullLink {
     }
 
     fn next_frame(&self) -> Result<Frame, LinkFailure> {
+        Err(LinkFailure::Unavailable)
+    }
+
+    fn stop_preview(&self) -> Result<(), LinkFailure> {
         Err(LinkFailure::Unavailable)
     }
 
@@ -123,6 +147,7 @@ struct ScriptedState {
     stop_recording: Option<Result<Recording, LinkFailure>>,
     cancel_recording: Option<Result<(), LinkFailure>>,
     close_device: Option<Result<(), LinkFailure>>,
+    released: Vec<&'static str>,
 }
 
 #[cfg(test)]
@@ -204,6 +229,18 @@ impl ScriptedLink {
     pub fn set_cancel_recording(&self) {
         self.lock().cancel_recording = Some(Ok(()));
     }
+
+    pub fn set_start_preview(&self) {
+        self.lock().start_preview = Some(Ok(()));
+    }
+
+    pub fn set_start_recording(&self) {
+        self.lock().start_recording = Some(Ok(()));
+    }
+
+    pub fn released(&self) -> Vec<&'static str> {
+        self.lock().released.clone()
+    }
 }
 
 #[cfg(test)]
@@ -214,7 +251,7 @@ impl Default for ScriptedLink {
 }
 
 #[cfg(test)]
-impl CameraXLink for ScriptedLink {
+impl CameraLink for ScriptedLink {
     fn permission_probe(&self) -> LinkPermission {
         self.lock()
             .permission_probe
@@ -266,6 +303,11 @@ impl CameraXLink for ScriptedLink {
             .unwrap_or(Err(LinkFailure::Unavailable))
     }
 
+    fn stop_preview(&self) -> Result<(), LinkFailure> {
+        self.lock().released.push("preview");
+        Ok(())
+    }
+
     fn start_recording(&self, _options: &RecordingOptions) -> Result<(), LinkFailure> {
         self.lock()
             .start_recording
@@ -286,19 +328,21 @@ impl CameraXLink for ScriptedLink {
     }
 
     fn cancel_recording(&self) -> Result<(), LinkFailure> {
+        self.lock().released.push("recording");
         self.lock()
             .cancel_recording
             .unwrap_or(Err(LinkFailure::Unavailable))
     }
 
     fn close_device(&self) -> Result<(), LinkFailure> {
+        self.lock().released.push("device");
         self.lock()
             .close_device
             .unwrap_or(Err(LinkFailure::Unavailable))
     }
 }
 
-pub struct AndroidBackend<L: CameraXLink> {
+pub struct AndroidBackend<L: CameraLink> {
     link: Arc<L>,
 }
 
@@ -310,25 +354,65 @@ impl AndroidBackend<NullLink> {
     }
 }
 
-impl<L: CameraXLink> AndroidBackend<L> {
-    pub fn with_link(link: Arc<L>) -> Self {
-        Self { link }
-    }
-}
-
 impl Default for AndroidBackend<NullLink> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<L: CameraXLink + 'static> Backend for AndroidBackend<L> {
+#[cfg(target_os = "android")]
+impl AndroidBackend<HostLink> {
+    pub fn system() -> Self {
+        Self::with_link(Arc::new(HostLink::new()))
+    }
+}
+
+impl<L: CameraLink> AndroidBackend<L> {
+    pub fn with_link(link: Arc<L>) -> Self {
+        Self { link }
+    }
+}
+
+fn error_of(failure: LinkFailure) -> CameraError {
+    CameraError::new(match failure {
+        LinkFailure::Busy => ErrorKind::DeviceBusy,
+        LinkFailure::Missing | LinkFailure::Unavailable => ErrorKind::NotAvailable,
+        LinkFailure::AudioPermission => ErrorKind::MicPermissionDenied,
+        LinkFailure::Format => ErrorKind::FormatUnsupported,
+        LinkFailure::Orientation => ErrorKind::OrientationUnsupported,
+        LinkFailure::Interrupted => ErrorKind::Interrupted,
+        LinkFailure::Permission => ErrorKind::PermissionDenied,
+        LinkFailure::Failed => ErrorKind::Backend,
+    })
+}
+
+fn deliverable(resolution: Option<&Resolution>) -> Result<(), CameraError> {
+    let fits = |side: u32| i32::try_from(side).is_ok_and(|side| side > 0);
+    match resolution {
+        Some(size) if !(fits(size.width) && fits(size.height)) => {
+            Err(CameraError::new(ErrorKind::FormatUnsupported))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn known_mime(mime: Option<&str>, known: &[&str]) -> Result<(), CameraError> {
+    match mime {
+        Some("") => Err(CameraError::new(ErrorKind::InvalidArgument)),
+        Some(mime) if !known.contains(&mime) => Err(CameraError::new(ErrorKind::FormatUnsupported)),
+        _ => Ok(()),
+    }
+}
+
+impl<L: CameraLink + 'static> Backend for AndroidBackend<L> {
     fn permission(&self) -> Result<PermissionState, CameraError> {
         match self.link.permission_probe() {
             LinkPermission::Granted => Ok(PermissionState::Granted),
+            LinkPermission::NotDetermined => Ok(PermissionState::NotDetermined),
             LinkPermission::DeclinedOnce
             | LinkPermission::DeclinedPermanently
             | LinkPermission::Restricted => Ok(PermissionState::Denied),
+            LinkPermission::Failed => Err(CameraError::new(ErrorKind::Backend)),
             LinkPermission::Unavailable => Err(CameraError::new(ErrorKind::NotAvailable)),
         }
     }
@@ -336,167 +420,159 @@ impl<L: CameraXLink + 'static> Backend for AndroidBackend<L> {
     fn request_permission(&self) -> Result<PermissionState, CameraError> {
         match self.link.request_permission() {
             LinkPermission::Granted => Ok(PermissionState::Granted),
+            LinkPermission::NotDetermined => Ok(PermissionState::NotDetermined),
             LinkPermission::DeclinedOnce => Err(CameraError::new(ErrorKind::PermissionDenied)),
             LinkPermission::DeclinedPermanently => {
                 Err(CameraError::new(ErrorKind::PermissionPermanentlyDenied))
             }
             LinkPermission::Restricted => Err(CameraError::new(ErrorKind::PermissionRestricted)),
+            LinkPermission::Failed => Err(CameraError::new(ErrorKind::Backend)),
             LinkPermission::Unavailable => Err(CameraError::new(ErrorKind::NotAvailable)),
         }
     }
 
     fn devices(&self) -> Result<Vec<CameraInfo>, CameraError> {
-        match self.link.device_list() {
-            Ok(devices) => Ok(devices),
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link.device_list().map_err(error_of)
     }
 
     fn open_device(&self, id: &CameraId) -> Result<Box<dyn DeviceBackend>, CameraError> {
-        match self.link.open_device(id) {
-            Ok(()) => Ok(Box::new(AndroidDevice {
-                link: Arc::clone(&self.link),
-            })),
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link.open_device(id).map_err(error_of)?;
+        Ok(Box::new(AndroidDevice::new(Arc::clone(&self.link))))
     }
 }
 
-pub struct AndroidDevice<L: CameraXLink> {
+pub struct AndroidDevice<L: CameraLink> {
     link: Arc<L>,
+    closed: Arc<AtomicBool>,
 }
 
-impl<L: CameraXLink + 'static> DeviceBackend for AndroidDevice<L> {
-    fn capture_photo(&self, options: &PhotoOptions) -> Result<Photo, CameraError> {
-        match self.link.capture_photo(options) {
-            Ok(photo) => Ok(photo),
-            Err(LinkFailure::Format) => Err(CameraError::new(ErrorKind::FormatUnsupported)),
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
+impl<L: CameraLink> AndroidDevice<L> {
+    fn new(link: Arc<L>) -> Self {
+        Self {
+            link,
+            closed: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    fn open(&self) -> Result<(), CameraError> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(CameraError::new(ErrorKind::AlreadyResolved));
+        }
+        Ok(())
+    }
+}
+
+impl<L: CameraLink + 'static> DeviceBackend for AndroidDevice<L> {
+    fn capture_photo(&self, options: &PhotoOptions) -> Result<Photo, CameraError> {
+        self.open()?;
+        known_mime(options.mime, &["image/jpeg", "image/heif"])?;
+        deliverable(options.resolution.as_ref())?;
+        self.link.capture_photo(options).map_err(error_of)
     }
 
     fn start_preview(&self) -> Result<Box<dyn PreviewBackend>, CameraError> {
-        match self.link.start_preview() {
-            Ok(()) => Ok(Box::new(AndroidPreview {
-                link: Arc::clone(&self.link),
-            })),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.open()?;
+        self.link.start_preview().map_err(error_of)?;
+        Ok(Box::new(AndroidPreview {
+            link: Arc::clone(&self.link),
+            device_closed: Arc::clone(&self.closed),
+        }))
     }
 
     fn start_recording(
         &self,
         options: &RecordingOptions,
     ) -> Result<Box<dyn RecordingBackend>, CameraError> {
+        self.open()?;
+        known_mime(options.mime, &["video/mp4"])?;
+        deliverable(options.resolution.as_ref())?;
+        if options.fps == Some(0) {
+            return Err(CameraError::new(ErrorKind::InvalidArgument));
+        }
         if options.audio {
             match self.link.mic_permission_probe() {
                 LinkPermission::Granted => Ok(()),
-                LinkPermission::DeclinedOnce
+                LinkPermission::NotDetermined
+                | LinkPermission::DeclinedOnce
                 | LinkPermission::DeclinedPermanently
                 | LinkPermission::Restricted => {
                     Err(CameraError::new(ErrorKind::MicPermissionDenied))
                 }
+                LinkPermission::Failed => Err(CameraError::new(ErrorKind::Backend)),
                 LinkPermission::Unavailable => Err(CameraError::new(ErrorKind::NotAvailable)),
             }?;
         }
-        match self.link.start_recording(options) {
-            Ok(()) => Ok(Box::new(AndroidRecording {
-                link: Arc::clone(&self.link),
-            })),
-            Err(LinkFailure::AudioPermission) => {
-                Err(CameraError::new(ErrorKind::MicPermissionDenied))
-            }
-            Err(LinkFailure::Format) => Err(CameraError::new(ErrorKind::FormatUnsupported)),
-            Err(LinkFailure::Orientation) => {
-                Err(CameraError::new(ErrorKind::OrientationUnsupported))
-            }
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
-        }
+        self.link.start_recording(options).map_err(error_of)?;
+        Ok(Box::new(AndroidRecording {
+            link: Arc::clone(&self.link),
+            device_closed: Arc::clone(&self.closed),
+        }))
     }
 
     fn close(&self) -> Result<(), CameraError> {
-        match self.link.close_device() {
-            Ok(()) => Ok(()),
-            Err(LinkFailure::Busy) => Err(CameraError::new(ErrorKind::DeviceBusy)),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
+        if self.closed.swap(true, Ordering::SeqCst) {
+            return Err(CameraError::new(ErrorKind::AlreadyResolved));
         }
+        self.link.close_device().map_err(error_of)
     }
 }
 
-pub struct AndroidPreview<L: CameraXLink> {
+pub struct AndroidPreview<L: CameraLink> {
     link: Arc<L>,
+    device_closed: Arc<AtomicBool>,
 }
 
-impl<L: CameraXLink> PreviewBackend for AndroidPreview<L> {
+impl<L: CameraLink> PreviewBackend for AndroidPreview<L> {
     fn next_frame(&self) -> Result<Frame, CameraError> {
-        match self.link.next_frame() {
-            Ok(frame) => Ok(frame),
-            Err(LinkFailure::Missing | LinkFailure::Unavailable) => {
-                Err(CameraError::new(ErrorKind::NotAvailable))
-            }
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
+        if self.device_closed.load(Ordering::SeqCst) {
+            return Err(CameraError::new(ErrorKind::AlreadyResolved));
         }
+        self.link.next_frame().map_err(error_of)
     }
 
     fn close(&self) -> Result<(), CameraError> {
-        Ok(())
+        if self.device_closed.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        self.link.stop_preview().map_err(error_of)
     }
 }
 
-pub struct AndroidRecording<L: CameraXLink> {
+pub struct AndroidRecording<L: CameraLink> {
     link: Arc<L>,
+    device_closed: Arc<AtomicBool>,
 }
 
-impl<L: CameraXLink> RecordingBackend for AndroidRecording<L> {
+impl<L: CameraLink> RecordingBackend for AndroidRecording<L> {
     fn orientation(&self) -> Orientation {
         self.link.recording_orientation()
     }
 
     fn stop(&self) -> Result<Recording, CameraError> {
-        match self.link.stop_recording() {
-            Ok(recording) => Ok(recording),
-            Err(LinkFailure::Interrupted) => Err(CameraError::new(ErrorKind::Interrupted)),
-            Err(LinkFailure::Unavailable) => Err(CameraError::new(ErrorKind::NotAvailable)),
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
+        if self.device_closed.load(Ordering::SeqCst) {
+            return Err(CameraError::new(ErrorKind::Interrupted));
         }
+        self.link.stop_recording().map_err(error_of)
     }
 
     fn cancel(&self) -> Result<(), CameraError> {
-        match self.link.cancel_recording() {
-            Ok(()) => Ok(()),
-            Err(LinkFailure::Unavailable) => Err(CameraError::new(ErrorKind::NotAvailable)),
-            Err(_) => Err(CameraError::new(ErrorKind::Backend)),
+        if self.device_closed.load(Ordering::SeqCst) {
+            return Ok(());
         }
+        self.link.cancel_recording().map_err(error_of)
     }
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn default_backend() -> Arc<dyn Backend> {
+    Arc::new(AndroidBackend::system())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Camera;
-    use crate::options::{CameraPosition, Resolution};
+    use crate::options::CameraPosition;
 
     fn err_kind<T>(result: Result<T, CameraError>) -> Option<ErrorKind> {
         result.err().map(|err| err.kind())
@@ -698,6 +774,7 @@ mod tests {
         let (link, _camera) = scripted_camera();
         let stream = AndroidPreview {
             link: Arc::clone(&link),
+            device_closed: Arc::default(),
         };
         let scripted = Frame {
             data: vec![9],
@@ -737,6 +814,7 @@ mod tests {
         link.fail_stop_recording(LinkFailure::Interrupted);
         let session = AndroidRecording {
             link: Arc::clone(&link),
+            device_closed: Arc::default(),
         };
         assert_eq!(err_kind(session.stop()), Some(ErrorKind::Interrupted));
     }
@@ -746,6 +824,7 @@ mod tests {
         let (link, _camera) = scripted_camera();
         let session = AndroidRecording {
             link: Arc::clone(&link),
+            device_closed: Arc::default(),
         };
         let scripted = Recording {
             data: vec![4, 5],
@@ -765,6 +844,7 @@ mod tests {
         link.set_recording_orientation(Orientation::LandscapeLeft);
         let session = AndroidRecording {
             link: Arc::clone(&link),
+            device_closed: Arc::default(),
         };
         assert_eq!(session.orientation(), Orientation::LandscapeLeft);
         assert_eq!(err_kind(session.cancel()), Some(ErrorKind::NotAvailable));
@@ -791,5 +871,159 @@ mod tests {
             err_kind(device.start_recording(&options)),
             Some(ErrorKind::InvalidArgument)
         );
+    }
+    #[test]
+    fn an_undetermined_permission_is_not_an_error() {
+        let (link, camera) = scripted_camera();
+        link.set_permission_probe(LinkPermission::NotDetermined);
+        link.set_request_permission(LinkPermission::NotDetermined);
+        assert_eq!(
+            camera.permission().ok(),
+            Some(PermissionState::NotDetermined)
+        );
+        assert_eq!(
+            camera.request_permission().ok(),
+            Some(PermissionState::NotDetermined)
+        );
+    }
+
+    #[test]
+    fn a_failed_permission_service_is_a_backend_error() {
+        let (link, camera) = scripted_camera();
+        link.set_permission_probe(LinkPermission::Failed);
+        link.set_request_permission(LinkPermission::Failed);
+        assert_eq!(err_kind(camera.permission()), Some(ErrorKind::Backend));
+        assert_eq!(
+            err_kind(camera.request_permission()),
+            Some(ErrorKind::Backend)
+        );
+    }
+
+    #[test]
+    fn an_undetermined_microphone_starts_no_recording_with_audio() {
+        let (link, camera) = scripted_camera();
+        link.set_open_device();
+        link.set_start_recording();
+        link.set_mic_permission(LinkPermission::NotDetermined);
+        let device = camera.open(&CameraId("0".into())).expect("open");
+        let options = RecordingOptions {
+            audio: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            err_kind(device.start_recording(&options)),
+            Some(ErrorKind::MicPermissionDenied)
+        );
+    }
+
+    #[test]
+    fn each_link_failure_has_one_code() {
+        let codes = [
+            (LinkFailure::Busy, ErrorKind::DeviceBusy),
+            (LinkFailure::Missing, ErrorKind::NotAvailable),
+            (LinkFailure::Unavailable, ErrorKind::NotAvailable),
+            (LinkFailure::AudioPermission, ErrorKind::MicPermissionDenied),
+            (LinkFailure::Format, ErrorKind::FormatUnsupported),
+            (LinkFailure::Orientation, ErrorKind::OrientationUnsupported),
+            (LinkFailure::Interrupted, ErrorKind::Interrupted),
+            (LinkFailure::Permission, ErrorKind::PermissionDenied),
+            (LinkFailure::Failed, ErrorKind::Backend),
+        ];
+        for (failure, kind) in codes {
+            let (link, camera) = scripted_camera();
+            link.fail_open_device(failure);
+            assert_eq!(err_kind(camera.open(&CameraId("0".into()))), Some(kind));
+        }
+    }
+
+    #[test]
+    fn a_format_android_cannot_write_is_refused_before_the_link() {
+        let (link, camera) = scripted_camera();
+        link.set_open_device();
+        link.set_start_recording();
+        let device = camera.open(&CameraId("0".into())).expect("open");
+        let photo = PhotoOptions {
+            mime: Some("image/png"),
+            ..Default::default()
+        };
+        assert_eq!(
+            err_kind(device.capture_photo(&photo)),
+            Some(ErrorKind::FormatUnsupported)
+        );
+        let empty = PhotoOptions {
+            resolution: Some(Resolution {
+                width: 0,
+                height: 480,
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            err_kind(device.capture_photo(&empty)),
+            Some(ErrorKind::FormatUnsupported)
+        );
+        let video = RecordingOptions {
+            mime: Some("video/webm"),
+            ..Default::default()
+        };
+        assert_eq!(
+            err_kind(device.start_recording(&video)),
+            Some(ErrorKind::FormatUnsupported)
+        );
+    }
+
+    #[test]
+    fn dropping_without_closing_releases_the_hardware() {
+        let (link, camera) = scripted_camera();
+        link.set_open_device();
+        link.set_start_preview();
+        link.set_start_recording();
+        let device = camera.open(&CameraId("0".into())).expect("open");
+        drop(device.start_preview().expect("preview"));
+        drop(
+            device
+                .start_recording(&RecordingOptions::default())
+                .expect("recording"),
+        );
+        drop(device);
+        assert_eq!(link.released(), ["preview", "recording", "device"]);
+    }
+
+    #[test]
+    fn a_resolved_handle_releases_nothing_again() {
+        let (link, camera) = scripted_camera();
+        link.set_open_device();
+        link.set_start_preview();
+        link.set_start_recording();
+        let device = camera.open(&CameraId("0".into())).expect("open");
+        let preview = device.start_preview().expect("preview");
+        let recording = device
+            .start_recording(&RecordingOptions::default())
+            .expect("recording");
+        let _ = preview.close();
+        let _ = recording.cancel();
+        let _ = device.close();
+        drop((preview, recording, device));
+        assert_eq!(link.released(), ["preview", "recording", "device"]);
+    }
+
+    #[test]
+    fn closing_the_device_ends_its_preview_and_recording() {
+        let (link, camera) = scripted_camera();
+        link.set_open_device();
+        link.set_start_preview();
+        link.set_start_recording();
+        let device = camera.open(&CameraId("0".into())).expect("open");
+        let preview = device.start_preview().expect("preview");
+        let recording = device
+            .start_recording(&RecordingOptions::default())
+            .expect("recording");
+        let _ = device.close();
+        assert_eq!(
+            err_kind(preview.next_frame()),
+            Some(ErrorKind::AlreadyResolved)
+        );
+        assert_eq!(err_kind(recording.stop()), Some(ErrorKind::Interrupted));
+        drop((preview, recording));
+        assert_eq!(link.released(), ["device"]);
     }
 }

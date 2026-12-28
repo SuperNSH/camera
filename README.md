@@ -10,7 +10,7 @@ What it does:
 - Reports permissions and failures with stable codes such as `ERR_CAMERA_PERMISSION_DENIED` or `ERR_CAMERA_ALREADY_RESOLVED`.
 - Exposes `#[native_module("nsh-camera/native")]` with `rustBackend()`, and a `memoryBackend()` for tests and demos.
 
-No native capture backend is wired in this release. Every platform seam resolves `ERR_CAMERA_NOT_AVAILABLE`, so the API, the error contract and the fake and memory backends are what the crate ships. `docs/parity.md` lists every reference API and its status; `docs/decisions.md` records why each choice was made.
+macOS and iOS capture through AVFoundation, Android through Camera2 and MediaRecorder, and Windows through Media Foundation. The web has no backend. `docs/parity.md` lists every reference API and its status; `docs/decisions.md` records why each choice was made.
 
 ## Install
 
@@ -26,7 +26,7 @@ The TSX imports are `nsh-camera`, `nsh-camera/rust` and `nsh-camera/memory`.
 
 ## Try the demo
 
-The demo in `examples/demo` drives the camera API through the memory backend: capture a photo, start a recording and stop it. It also asks the native backend for permission and shows the coded answer, which is `ERR_CAMERA_NOT_AVAILABLE` until a platform seam is wired. Open it on the web at https://supernsh.github.io/camera/, or download a build of the latest `master`:
+The demo in `examples/demo` captures a photo, reads a preview frame and records. It starts on the simulated memory backend and can switch to the platform's real camera. Open it on the web at https://supernsh.github.io/camera/, or download a build of the latest `master`:
 
 | Platform | Download |
 |---|---|
@@ -52,16 +52,21 @@ nsh-camera = "0.5"
 ```
 
 ```rust
-use nsh_camera::{Camera, CameraId, PhotoOptions};
+use nsh_camera::{Camera, CameraError, ErrorKind, PhotoOptions};
 
-fn capture(camera: &Camera) -> Result<Vec<u8>, nsh_camera::CameraError> {
-    let device = camera.open(&CameraId("back".to_owned()))?;
+fn capture(camera: &Camera) -> Result<Vec<u8>, CameraError> {
+    camera.request_permission()?;
+    let devices = camera.devices()?;
+    let first = devices
+        .first()
+        .ok_or_else(|| CameraError::new(ErrorKind::NotAvailable))?;
+    let device = camera.open(&first.id)?;
     let photo = device.capture_photo(&PhotoOptions::default())?;
     Ok(photo.data)
 }
 ```
 
-`Camera::new()` uses the default backend, which is not wired yet; the platform seams are in `src/platform/`. The `FakeBackend` in `nsh_camera` scripts a camera for tests, and `examples/rust-app` is a complete app with a headless test.
+`Camera::new()` uses the platform's backend from `src/platform/`. Its calls can block, so run them off the UI thread. The `FakeBackend` in `nsh_camera` scripts a camera for tests, and `examples/rust-app` is a complete app with a headless test.
 
 ## Install and use it in TSX
 
@@ -86,7 +91,7 @@ const device = await camera.open("back");
 const photo = await device.capturePhoto({ resolution: { width: 1280, height: 720 } });
 ```
 
-Use `rustBackend()` from `nsh-camera/rust` to reach the crate through its native module; in this release every call there resolves `ERR_CAMERA_NOT_AVAILABLE`.
+Use `rustBackend()` from `nsh-camera/rust` to reach the platform camera through the crate's native module.
 
 `examples/demo` is the demo app, `examples/tsx-app` holds the TSX example and `nsh test` suite, and `examples/rust-app` holds the Rust example and headless test.
 
@@ -94,21 +99,43 @@ Use `rustBackend()` from `nsh-camera/rust` to reach the crate through its native
 
 | Platform | Backend | Status |
 |---|---|---|
-| macOS and iOS | AVFoundation seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
-| Android | CameraX seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
-| Windows and Linux | nokhwa seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
+| macOS and iOS | AVFoundation | Builds and passes tests in CI. Not yet tried on a real device |
+| Android 8.0 and later | Camera2 and MediaRecorder | Builds and passes tests in CI, on API 30 and 34 emulators. Not yet tried on a real device. |
+| Windows | Media Foundation | Builds and passes tests in CI. Not yet tried on a real device |
+| Linux | nokhwa seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
 | Web | none | Out of scope |
 
-The seams compile for every target, so the API and the error contract are checked everywhere. Real capture is not.
+A platform without a backend answers `ERR_CAMERA_NOT_AVAILABLE`.
+
+On macOS and iOS the crate adds the usage descriptions and the macOS entitlements to your app. Photos are JPEG, or HEIF where the camera offers it, and recordings are H.264 MP4. iOS output follows the way the device is held. A Mac camera does not turn: it reports `landscape-left` and accepts no other locked orientation. The iOS simulator has no camera.
+
+### Android
+
+- The crate adds the camera and microphone permissions; no Gradle edits. Building needs the Android SDK and JDK that NSH already requires.
+- `request_permission()` waits for the answer on a worker thread. On the main thread it returns `NotDetermined` at once. The first recording with audio asks for the microphone the same way.
+- Photos are JPEG, or HEIF on Android 10 where the camera offers it. Recordings are H.264 MP4, with AAC when audio is on.
+- Photos and frames follow the display rotation. A recording keeps the orientation it started with.
+- In the background the camera is released and a running recording ends with `ERR_CAMERA_INTERRUPTED`. The device and preview work again when the app returns.
+
+### Windows
+
+- Windows has no permission prompt for desktop apps, so `requestPermission()` answers at once. With "Camera access" or "Let desktop apps access your camera" off in Settings, `permission()` reports `Denied` and `requestPermission()` fails with `ERR_CAMERA_PERMISSION_PERMANENTLY_DENIED`. When an administrator turns the camera off for the machine, it fails with `ERR_CAMERA_PERMISSION_RESTRICTED`.
+- An MSIX package also has its own switch. `permission()` does not read it. When Windows refuses the camera for that reason, `open()` fails with `ERR_CAMERA_PERMISSION_DENIED`.
+- Without a size or frame rate, the camera runs at up to 1920×1080.
+- Photos are JPEG. HEIF works only with the [HEIF and HEVC codecs](https://learn.microsoft.com/en-us/windows/win32/wic/heif-codec) from the Microsoft Store, and fails with `ERR_CAMERA_FORMAT_UNSUPPORTED` without them.
+- Recordings are H.264 MP4, with AAC from the default microphone when audio is on.
+- A camera reports `landscape-left`, and no other orientation can be locked. Turning a tablet is not followed.
+- Windows N editions need the [Media Feature Pack](https://support.microsoft.com/en-us/topic/media-feature-pack-list-for-windows-n-editions-c1c6fffa-d052-8338-7a79-a4bb980a700a). Without it an app that uses this crate may not start.
 
 ## Layout
 
-- `src/`: the Rust crate and native module — API in `lib.rs`, `options.rs`, `error.rs`, `backend.rs`, `camera.rs`, `device.rs`, `fake.rs`, `native.rs`, and platform seams under `src/platform/`.
+- `src/`: the Rust crate and native module — API in `lib.rs`, `options.rs`, `error.rs`, `backend.rs`, `camera.rs`, `device.rs`, `fake.rs`, `native.rs`, and platform backends under `src/platform/`.
 - `tsx/`: the TypeScript module (`index.ts`, `camera.ts`, `device.ts`, `backend.ts`, `errors.ts`, `options.ts`, `rust.ts`, `memory.ts`).
 - `tests/`: Rust integration tests.
 - `examples/demo/`: NSH demo app packaged for all nine targets.
 - `examples/tsx-app/`: TSX example and `nsh test` suite.
 - `examples/rust-app/`: Rust example and `nsh_testing::Headless` test.
+- `android/`, `build.rs`: the Java half of the Android backend. `examples/android-camera/` is its emulator check.
 - `docs/`: `brief.md`, `goals.md`, `decisions.md`, `parity.md`.
 
 ## What CI does, and what it does not
@@ -117,13 +144,15 @@ CI runs on every push to `master` and on pull requests:
 
 - **Format**: `cargo fmt --all -- --check` for the root crate and `examples/rust-app`.
 - **Rust** on Linux, macOS and Windows: Clippy with `-D warnings` over all targets and the test suite for `nsh-camera` and `examples/rust-app`. The macOS job also runs Clippy for iOS and the iOS simulator.
+- **Windows virtual camera** on Windows 11 arm64: `tests/windows-camera` registers a virtual camera and runs listing, photos, preview, recording, the privacy switch and unplugging through the real backend. The `windows-latest` runner is Windows Server, which refuses to start a virtual camera.
 - **Package**: `scripts/publish-crates.sh verify` and `scripts/check-nsh-add.sh`, which installs the packaged `.crate` into a fresh TSX app with `nsh add --path` and checks the exports.
 - **Cross-check** for Android and wasm: Clippy for each target, which compiles each platform's seam.
+- **Android emulator**, API 30 and 34: permissions, photos, preview, recording, rotation and backgrounding against the emulated camera.
 - **TypeScript**: `nsh check`, `nsh build` with no warnings, and `nsh test` in `examples/tsx-app`, plus `nsh check` in `examples/demo`.
 - **Demo**, on `master` only (or manual dispatch with `demo: true`): NSH 0.11.1 packages `examples/demo` for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The Apple builds are added once GitHub has a free Mac; until then the release keeps the previous ones.
 - **Pages**, on `master` only: the demo's web build is deployed to GitHub Pages at https://supernsh.github.io/camera/.
 
-No camera has been opened in CI. Real capture, permission prompts and interruptions stay unverified until a native backend is wired. `docs/parity.md` tracks the evidence.
+No real camera has been opened in CI: the runners have none. CI drives the Android emulator's camera and, on Windows, a virtual camera, and encodes made-up frames and sound. Recording from a microphone on Windows has not run, because the runner has none. On macOS, CI lists cameras, reads the permission and writes an MP4 from made-up frames and sound. Real capture, permission prompts, rotation and interruptions have not been tried on a device. `docs/parity.md` tracks the evidence.
 
 ## Development
 
