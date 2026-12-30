@@ -8,9 +8,9 @@ publish = false
 
 [dependencies]
 log = "0.4"
-nsh-base = "0.11.1"
-nsh-core = "0.11.1"
+nsh-base = "0.12.0"
+nsh-core = "0.12.0"
 nsh-camera = { path = "../.." }
 
 [target.'cfg(target_os = "android")'.dependencies]
-nsh-platform-android = { version = "0.11.1", default-features = false }
+nsh-platform-android = { version = "0.12.0", default-features = false }

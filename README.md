@@ -20,7 +20,7 @@ In the app's directory:
 nsh add nsh-camera
 ```
 
-Needs NSH 0.11.1 or later.
+Needs NSH 0.12.0 or later.
 
 The TSX imports are `nsh-camera`, `nsh-camera/rust` and `nsh-camera/memory`.
 
@@ -149,7 +149,7 @@ CI runs on every push to `master` and on pull requests:
 - **Cross-check** for Android and wasm: Clippy for each target, which compiles each platform's seam.
 - **Android emulator**, API 30 and 34: permissions, photos, preview, recording, rotation and backgrounding against the emulated camera.
 - **TypeScript**: `nsh check`, `nsh build` with no warnings, and `nsh test` in `examples/tsx-app`, plus `nsh check` in `examples/demo`.
-- **Demo**, on `master` only (or manual dispatch with `demo: true`): NSH 0.11.1 packages `examples/demo` for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The Apple builds are added once GitHub has a free Mac; until then the release keeps the previous ones.
+- **Demo**, on `master` only (or manual dispatch with `demo: true`): NSH 0.12.0 packages `examples/demo` for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The Apple builds are added once GitHub has a free Mac; until then the release keeps the previous ones.
 - **Pages**, on `master` only: the demo's web build is deployed to GitHub Pages at https://supernsh.github.io/camera/.
 
 No real camera has been opened in CI: the runners have none. CI drives the Android emulator's camera and, on Windows, a virtual camera, and encodes made-up frames and sound. Recording from a microphone on Windows has not run, because the runner has none. On macOS, CI lists cameras, reads the permission and writes an MP4 from made-up frames and sound. Real capture, permission prompts, rotation and interruptions have not been tried on a device. `docs/parity.md` tracks the evidence.

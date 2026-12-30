@@ -10,7 +10,7 @@ Consequence: two test suites, one per side, and CI gates both. Every rule in `do
 
 ## The crate depends on nsh-core and each platform's own bindings
 
-`nsh-core = "0.11.1"` for the TSX binding below. Platform crates are target dependencies, so a build only compiles its own. Apple uses the `objc2` family. Android uses `jni`, `ndk-context` and `nsh-platform-android`.
+`nsh-core = "0.12.0"` for the TSX binding below. Platform crates are target dependencies, so a build only compiles its own. Apple uses the `objc2` family. Android uses `jni`, `ndk-context` and `nsh-platform-android`.
 
 `src/platform/` holds one link-layer seam per platform, so the scripted tests run on every host. `new()` on a platform backend is unwired and answers `ERR_CAMERA_NOT_AVAILABLE`; `default_backend()` picks the wired one for the target.
 
@@ -87,7 +87,7 @@ Android reports "never asked" and "refused once" alike, so the crate remembers a
 
 ## Versions
 
-Each platform's crates are checked on the registry before they are pinned, as `docs/brief.md` requires. Apple: `objc2` 0.6 with the 0.3 framework crates. Android: `jni` 0.22.4, `ndk-context` 0.1.1 and `nsh-platform-android` 0.11.1.
+Each platform's crates are checked on the registry before they are pinned, as `docs/brief.md` requires. Apple: `objc2` 0.6 with the 0.3 framework crates. Android: `jni` 0.22.4, `ndk-context` 0.1.1 and `nsh-platform-android` 0.12.0.
 
 The NSH relationship is settled, per `.refs/nsh`: TSX apps import `"nsh"` (`mount`, `signal`, `Text`, `View`) and `"nsh/test"` (`test`, `expect`), and this package follows biometrics' consumption pattern. CI installs NSH with the same installer biometrics uses, at 0.10.1 (0.10.0 earlier on 2026-12-18; 0.9.0 since 2026-12-09; 0.8.1 since the unified layout migration on 2026-12-08; 0.8.0 before).
 
