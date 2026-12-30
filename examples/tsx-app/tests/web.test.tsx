@@ -1643,13 +1643,15 @@ test("recording maps recorder errors, start failures and channel failures", asyn
     },
   );
 
-  const startError = recorderFactory({ startError: new Error("cannot start") });
+  const failingStart: RecorderConfig = { startError: new Error("cannot start") };
+  const startError = recorderFactory(failingStart);
   const camera5 = new Camera({ backend: backend() });
   await withGlobals(
     { navigator: { mediaDevices: media.mediaDevices }, document: doc, MediaRecorder: startError.ctor },
     async () => {
       const device = await camera5.open("cam-1");
       await expect(device.startRecording()).rejects.toMatchObject({ code: "ERR_CAMERA_BACKEND" });
+      failingStart.startError = undefined;
       const next = await device.startRecording();
       await next.cancel();
       await device.close();
