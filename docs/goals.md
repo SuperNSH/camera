@@ -10,9 +10,9 @@ Tests run on both sides: a behavior change lands in both, with a test in both. T
 
 ## Platform scope
 
-Apple through AVFoundation, Android through Camera2, Windows through Media Foundation and Linux through nokhwa, each behind a link-layer seam in `src/platform/`. `default_backend()` picks the one for the target. Apple, Android and Windows are wired. A platform that is not wired resolves `ERR_CAMERA_NOT_AVAILABLE`.
+Apple through AVFoundation, Android through Camera2, Windows through Media Foundation and Linux through GStreamer, each behind a link-layer seam in `src/platform/`. `default_backend()` picks the one for the target. Apple, Android, Windows and Linux are wired. A platform that is not wired resolves `ERR_CAMERA_NOT_AVAILABLE`.
 
-Web stays out of scope. `docs/brief.md` names no web camera option — `camera_web` exists in the Flutter reference, but the brief's recommended path has no web. It is enumerated in `docs/parity.md` only to say Not covered.
+The web is served by the TSX `webBackend()` in `tsx/web.ts`, built on `getUserMedia`, `enumerateDevices`, the Permissions API, a hidden video element with a canvas, `ImageCapture` where present and `MediaRecorder`. There is no Rust platform seam for the web: `Camera::new()` and `rustBackend()` on wasm32 stay unwired and resolve `ERR_CAMERA_NOT_AVAILABLE`.
 
 ## The exactly-once contract
 
@@ -38,18 +38,18 @@ Every implementation, real or fake, honors these rules.
 
 | Kind | Code | Meaning | What maps onto it |
 |---|---|---|---|
-| `NotAvailable` | `ERR_CAMERA_NOT_AVAILABLE` | No camera matches here: no device, an unknown id, or no capture service on this platform. | getUserMedia `NotFoundError`; a simulator with no camera; `open()` with an unknown id; any call through an unwired link |
-| `PermissionDenied` | `ERR_CAMERA_PERMISSION_DENIED` | The camera permission was declined. Grant it in the system settings. | a declined first ask on iOS or Android; getUserMedia `NotAllowedError`; React Native's `denied` |
-| `PermissionPermanentlyDenied` | `ERR_CAMERA_PERMISSION_PERMANENTLY_DENIED` | The camera permission was permanently declined. Only the system settings can grant it. | React Native's `deniedForever`; Android's don't-ask-again; `request_permission()` after the state became `Denied` |
+| `NotAvailable` | `ERR_CAMERA_NOT_AVAILABLE` | No camera matches here: no device, an unknown id, or no capture service on this platform. | getUserMedia `NotFoundError` or an unsatisfied `deviceId` constraint; a simulator with no camera; `open()` with an unknown id; any call through an unwired link; on the web, missing `mediaDevices`, `document` or `MediaRecorder`, or a track that ended |
+| `PermissionDenied` | `ERR_CAMERA_PERMISSION_DENIED` | The camera permission was declined. Grant it in the system settings. | a declined first ask on iOS or Android; getUserMedia `NotAllowedError` or `SecurityError`; React Native's `denied` |
+| `PermissionPermanentlyDenied` | `ERR_CAMERA_PERMISSION_PERMANENTLY_DENIED` | The camera permission was permanently declined. Only the system settings can grant it. | React Native's `deniedForever`; Android's don't-ask-again; `request_permission()` after the state became `Denied`; on the web, a `denied` permissions query |
 | `PermissionRestricted` | `ERR_CAMERA_PERMISSION_RESTRICTED` | The camera permission is restricted, for example by parental controls, and cannot be requested. | iOS `.restricted` from `AVCaptureDevice.authorizationStatus` |
-| `MicPermissionDenied` | `ERR_CAMERA_MIC_PERMISSION_DENIED` | The microphone permission was declined, and the recording asked for audio. | a microphone decline with `RecordingOptions.audio: true` — iOS record permission denied, Android `RECORD_AUDIO` denied; no recording starts |
+| `MicPermissionDenied` | `ERR_CAMERA_MIC_PERMISSION_DENIED` | The microphone permission was declined, and the recording asked for audio. | a microphone decline with `RecordingOptions.audio: true` — iOS record permission denied, Android `RECORD_AUDIO` denied, on the web a refused `getUserMedia({audio: true})`; no recording starts |
 | `DeviceBusy` | `ERR_CAMERA_DEVICE_BUSY` | The camera is in use by another app or process. | getUserMedia `NotReadableError`; Android `MAX_CAMERAS_IN_USE`; a camera another app holds |
-| `FormatUnsupported` | `ERR_CAMERA_FORMAT_UNSUPPORTED` | The device cannot deliver the requested format, resolution, or frame rate. | getUserMedia `OverconstrainedError`; a resolution, mime or fps with no matching device format |
+| `FormatUnsupported` | `ERR_CAMERA_FORMAT_UNSUPPORTED` | The device cannot deliver the requested format, resolution, or frame rate. | getUserMedia `OverconstrainedError`; a resolution, mime or fps with no matching device format; on the web, a refused exact constraint or settings mismatch, an unsupported photo mime or canvas type, or an unsupported explicit recording mime |
 | `InProgress` | `ERR_CAMERA_IN_PROGRESS` | Another recording is already running on this device. | Flutter's `A video recording is already started`; a second `start_recording` on the same device |
-| `Interrupted` | `ERR_CAMERA_INTERRUPTED` | The recording was interrupted, for example by backgrounding the app or a phone call. | an `AVCaptureSession` interruption (phone call, backgrounding), surfaced at `stop()`; any OS interruption of a running session |
-| `OrientationUnsupported` | `ERR_CAMERA_ORIENTATION_UNSUPPORTED` | This platform cannot honor the requested recording orientation. | a locked orientation the platform cannot honor, refused at recording start |
+| `Interrupted` | `ERR_CAMERA_INTERRUPTED` | The recording was interrupted, for example by backgrounding the app or a phone call. | an `AVCaptureSession` interruption (phone call, backgrounding), surfaced at `stop()`; any OS interruption of a running session; on the web, a muted track or one that ends during a recording |
+| `OrientationUnsupported` | `ERR_CAMERA_ORIENTATION_UNSUPPORTED` | This platform cannot honor the requested recording orientation. | a locked orientation the platform cannot honor, refused at recording start; on the web, a missing or refused `screen.orientation.lock()` |
 | `Cancelled` | `ERR_CAMERA_CANCELLED` | The recording was cancelled before it finished. | nothing this release — reserved for a future cancel-before-finish surfacing; `cancel()` resolves `Ok`/void, and a later call gets `ERR_CAMERA_ALREADY_RESOLVED` |
-| `Backend` | `ERR_CAMERA_BACKEND` | The platform's camera service failed. | Android `CameraAccessException` beyond the named cases; any unexpected platform failure; the TypeScript `asCameraError` fallback for unknown errors |
+| `Backend` | `ERR_CAMERA_BACKEND` | The platform's camera service failed. | Android `CameraAccessException` beyond the named cases; any unexpected platform failure; the TypeScript `asCameraError` fallback for unknown errors; on the web, a failed video start, canvas or recorder failure, or an unanswered prompt past its bound |
 | `InvalidArgument` | `ERR_CAMERA_INVALID_ARGUMENT` | An argument is empty or not allowed on this platform. | an empty device id; an empty mime; a zero fps — all refused before the device is touched |
 | `AlreadyResolved` | `ERR_CAMERA_ALREADY_RESOLVED` | The operation already resolved; it cannot resolve again. | a second `stop()` or `cancel()` on the same session; any call on a closed device; `next_frame()` after preview close |
 
@@ -91,6 +91,7 @@ These are the finish conditions, not a status report; `docs/parity.md` tracks wh
 | Windows writes H.264 and AAC into an MP4 and encodes JPEG | `src/platform/windows/writer.rs` and `media.rs` on the Windows runner |
 | The Apple backend lists cameras, refuses an unknown one and writes H.264 and AAC into an MP4 | `src/platform/apple/system.rs` and `writer_tests.rs` on the macOS runner, which has no camera |
 | Android captures, records and survives the background | the `android-camera` CI job on API 30 and 34 emulators |
+| The TSX web backend honors the contract across permissions, listing, photos, preview, recordings and interruptions | `examples/tsx-app/tests/web.test.tsx` with mocked browser APIs; `examples/web-app/tests/web.test.tsx` in headless Chrome with fake media devices in the `web-camera` CI job |
 | Rust gates and the TypeScript typecheck, build and test pass | `.github/workflows/ci.yml`, which never runs on a developer machine |
 
 ## Non-goals
@@ -112,7 +113,7 @@ These are the finish conditions, not a status report; `docs/parity.md` tracks wh
 - The `<Camera>` preview widget: a preview view needs the NSH view layer in hand; this release ships the API.
 - Frame processors and worklet threading: frames cross the native boundary as polled `Uint8Array`s now (see [decisions.md](decisions.md)), and a worklet thread is an NSH runtime feature this crate does not add.
 - Barcode, depth, location, skia and resizer analyzers: they run on frame data, which stays opaque this release.
-- Web platform: `docs/brief.md` names no web camera option.
+- Rust on wasm32: the Rust `Camera` API stays unwired on the web; the web backend is TSX only.
 - Proof on real hardware in CI: the runners have no camera.
 
 ## References
