@@ -1034,7 +1034,7 @@ test("preview maps closed devices and interruptions", async () => {
     track.emit("ended");
     await expect(preview.nextFrame()).rejects.toMatchObject({ code: "ERR_CAMERA_NOT_AVAILABLE" });
     await device.close();
-    await expect(preview.close()).resolves.toBeUndefined();
+    await expect(preview.close()).resolves.toBe(undefined);
   });
 
   const doc2 = new FakeDocument();
