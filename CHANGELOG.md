@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.6.2] - 2026-12-30
+
+- Require NSH 0.12.0.
+
 ## [0.6.1] - 2026-12-28
 
 - New Cargo feature `microphone`, on by default. With `default-features = false` an app declares no microphone usage text, entitlement or Android permission, and a recording with audio answers `ERR_CAMERA_NOT_AVAILABLE`.

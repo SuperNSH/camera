@@ -44,8 +44,8 @@ publish = false
 [workspace]
 
 [dependencies]
-nsh-base = "0.11.1"
-nsh-core = "0.11.1"
+nsh-base = "0.12.0"
+nsh-core = "0.12.0"
 nsh-camera = { path = "$root", default-features = false }
 TOML
 cat > src/lib.rs <<'RUST'
