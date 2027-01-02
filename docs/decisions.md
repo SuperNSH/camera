@@ -81,9 +81,13 @@ NSH resolves no Maven dependency and an app must not edit Gradle files, so Camer
 
 Android reports "never asked" and "refused once" alike, so the crate remembers a refusal. Orientation is the display's rotation, so an app locked to portrait reports portrait. When the last activity stops, the camera is released and a running recording is deleted.
 
-## Web stays out of scope
+## Web capture runs in TSX through browser APIs
 
-`docs/brief.md` names no web camera option. `camera_web` exists in the Flutter reference, but the brief's recommended path — nokhwa on desktop, CameraX and AVFoundation behind one native trait per platform — has no web, so there is no web backend and no web surface here. `camera_web` is enumerated in `docs/parity.md` only to say Not covered.
+The Rust `Backend` is synchronous and NSH runs a wasm32 call closure inline on the engine thread (`native.rs`), so it cannot await `getUserMedia`, a canvas encode or `MediaRecorder`. The TSX `CameraBackend` is already Promise-based, so the web backend lives in `tsx/web.ts` as `webBackend()` and the Rust backend on wasm32 stays unwired (`ERR_CAMERA_NOT_AVAILABLE`).
+
+No npm package is used. NSH 0.11.1 runs TSX as browser ES modules bundled by its own Rust bundler, and `nsh add` installs only nshm packages (crates, Git or a path) through `nsh.json` exports; it has no npm install step. A bare import would resolve from a `node_modules` directory above the importing file, which a consumer who ran `nsh add nsh-camera` does not have. The browser APIs cover the surface directly.
+
+The mapping follows the getUserMedia and MediaRecorder contracts: a permissions query for `permission()`, `getUserMedia` for asking and opening, a hidden `<video muted playsinline>` with a canvas for preview frames and photos, `ImageCapture.takePhoto()` where available for a default-size JPEG, `screen.orientation` for orientation, and `MediaRecorder` for recordings. Requested resolutions and frame rates become exact track constraints checked against `getSettings()`. Photos are JPEG, PNG or WebP only because no browser canvas encodes HEIF; an explicit recording `mime` must be supported or the call resolves `ERR_CAMERA_FORMAT_UNSUPPORTED`, and without one MP4 is preferred where the browser records it, else WebM. Orientation lock is tried and reported `ERR_CAMERA_ORIENTATION_UNSUPPORTED` where the browser cannot honor it. A `denied` permissions query maps to `ERR_CAMERA_PERMISSION_PERMANENTLY_DENIED`; where the query is missing or refuses, each ask prompts again. Track `mute` surfaces `ERR_CAMERA_INTERRUPTED` and `ended` surfaces `ERR_CAMERA_NOT_AVAILABLE` (or `ERR_CAMERA_INTERRUPTED` for a running recording); background capture is not available on the web.
 
 ## Versions
 

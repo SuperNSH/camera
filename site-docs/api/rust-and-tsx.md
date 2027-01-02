@@ -8,14 +8,19 @@ summary: Public exports of nsh-camera in Rust and TSX.
 From `"nsh-camera"`:
 
 - **Classes**: `Camera`, `CameraDevice`, `PreviewStream`, `RecordingSession`, `CameraError`.
-- **Functions**: `memoryBackend`, `asCameraError`, `cameraError`.
+- **Functions**: `memoryBackend`, `webBackend`, `asCameraError`, `cameraError`.
 - **Backend types**: `CameraBackend`, `CameraDeviceBackend`, `PreviewBackend`, `RecordingSessionBackend`.
 - **Data types**: `CameraInfo`, `CameraPosition`, `PermissionState`, `Resolution`, `Orientation`, `PhotoOptions`, `Photo`, `RecordingOptions`, `Recording`, `Frame`, `CameraErrorCode`.
 - **Memory types**: `MemoryCamera`, `MemoryCameraConfig`, `MemoryDevice`.
+- **Web types**: `WebBackendOptions`, `WebTimeouts`.
 
 From `"nsh-camera/rust"`: `rustBackend`.
 
 From `"nsh-camera/memory"`: `memoryBackend`, `MemoryCamera`, `MemoryCameraConfig`, `MemoryDevice`.
+
+From `"nsh-camera/web"`: `webBackend`, `WebBackendOptions`, `WebTimeouts`.
+
+`webBackend()` uses `getUserMedia`, `enumerateDevices`, the Permissions API, a hidden video element with a canvas, `ImageCapture` where available and `MediaRecorder`. It needs a secure context (HTTPS or localhost) and a camera-allowed page; iframes need `allow="camera"`. The Rust API has no web backend: on wasm32 `rustBackend()` answers `ERR_CAMERA_NOT_AVAILABLE`.
 
 | Object | Methods |
 |---|---|

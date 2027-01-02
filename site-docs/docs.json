@@ -5,6 +5,14 @@
   "shortName": "Camera",
   "tagline": "A camera API for Native Shell Rust and TSX apps, with real capture and test backends.",
   "surface": "Rust + TSX",
+  "targets": [
+    "macOS",
+    "iOS",
+    "Android",
+    "Windows",
+    "Linux",
+    "Web"
+  ],
   "install": {
     "tsx": "nsh add nsh-camera",
     "rust": "cargo add nsh-camera"
@@ -12,7 +20,7 @@
   "features": [
     {
       "title": "Real capture",
-      "body": "Photos, preview and MP4 recording on macOS, iOS and Android. Windows and Linux return ERR_CAMERA_NOT_AVAILABLE."
+      "body": "Photos, preview and recording on macOS, iOS, Android, Windows and Linux, and in the browser through webBackend in TSX."
     },
     {
       "title": "Scripted cameras",

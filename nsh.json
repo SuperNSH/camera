@@ -3,6 +3,7 @@
   "exports": {
     "nsh-camera": "tsx/index.ts",
     "nsh-camera/rust": "tsx/rust.ts",
-    "nsh-camera/memory": "tsx/memory.ts"
+    "nsh-camera/memory": "tsx/memory.ts",
+    "nsh-camera/web": "tsx/web.ts"
   }
 }

@@ -15,12 +15,13 @@ cd "$app"
 echo '{ "name": "consumer", "id": "dev.supernsh.consumer", "entry": "App.tsx" }' > nsh.json
 cat > App.tsx <<'TSX'
 import { mount, Text } from "nsh";
-import { Camera } from "nsh-camera";
+import { Camera, webBackend } from "nsh-camera";
 import { memoryBackend } from "nsh-camera/memory";
 import { rustBackend } from "nsh-camera/rust";
+import { webBackend as webOnly } from "nsh-camera/web";
 
 const camera = new Camera({ backend: memoryBackend() });
-const label = `${typeof camera.open}:${typeof rustBackend}`;
+const label = `${typeof camera.open}:${typeof rustBackend}:${typeof webBackend}:${typeof webOnly}`;
 
 mount(() => <Text>{label}</Text>);
 TSX

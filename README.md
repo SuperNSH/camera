@@ -10,7 +10,7 @@ What it does:
 - Reports permissions and failures with stable codes such as `ERR_CAMERA_PERMISSION_DENIED` or `ERR_CAMERA_ALREADY_RESOLVED`.
 - Exposes `#[native_module("nsh-camera/native")]` with `rustBackend()`, and a `memoryBackend()` for tests and demos.
 
-macOS and iOS capture through AVFoundation, Android through Camera2 and MediaRecorder, and Windows through Media Foundation. The web has no backend. `docs/parity.md` lists every reference API and its status; `docs/decisions.md` records why each choice was made.
+macOS and iOS capture through AVFoundation, Android through Camera2 and MediaRecorder, Windows through Media Foundation, and the web through browser APIs in TSX (`webBackend()`). The Rust camera API still has no backend on wasm32. `docs/parity.md` lists every reference API and its status; `docs/decisions.md` records why each choice was made.
 
 ## Install
 
@@ -22,7 +22,7 @@ nsh add nsh-camera
 
 Needs NSH 0.12.0 or later.
 
-The TSX imports are `nsh-camera`, `nsh-camera/rust` and `nsh-camera/memory`.
+The TSX imports are `nsh-camera`, `nsh-camera/rust`, `nsh-camera/memory` and `nsh-camera/web`.
 
 ## Try the demo
 
@@ -91,7 +91,7 @@ const device = await camera.open("back");
 const photo = await device.capturePhoto({ resolution: { width: 1280, height: 720 } });
 ```
 
-Use `rustBackend()` from `nsh-camera/rust` to reach the platform camera through the crate's native module.
+Use `rustBackend()` from `nsh-camera/rust` to reach the platform camera through the crate's native module. On the web use `webBackend()` from `nsh-camera` or `nsh-camera/web`; `rustBackend()` there answers `ERR_CAMERA_NOT_AVAILABLE`. `new Camera()` stays unwired on every platform.
 
 `examples/demo` is the demo app, `examples/tsx-app` holds the TSX example and `nsh test` suite, and `examples/rust-app` holds the Rust example and headless test.
 
@@ -102,8 +102,8 @@ Use `rustBackend()` from `nsh-camera/rust` to reach the platform camera through 
 | macOS and iOS | AVFoundation | Builds and passes tests in CI. Not yet tried on a real device |
 | Android 8.0 and later | Camera2 and MediaRecorder | Builds and passes tests in CI, on API 30 and 34 emulators. Not yet tried on a real device. |
 | Windows | Media Foundation | Builds and passes tests in CI. Not yet tried on a real device |
-| Linux | nokhwa seam | Unwired; resolves `ERR_CAMERA_NOT_AVAILABLE` |
-| Web | none | Out of scope |
+| Linux | GStreamer | Passes capture tests in CI on virtual cameras. Not yet tried on a real device |
+| Web | getUserMedia, canvas/ImageCapture, MediaRecorder (TSX only) | Unverified: the CI jobs for the mocked tests and the Chromium fake-camera test have not run yet. Not tried with a real camera. The Rust API has no web backend |
 
 A platform without a backend answers `ERR_CAMERA_NOT_AVAILABLE`.
 
@@ -127,13 +127,28 @@ On macOS and iOS the crate adds the usage descriptions and the macOS entitlement
 - A camera reports `landscape-left`, and no other orientation can be locked. Turning a tablet is not followed.
 - Windows N editions need the [Media Feature Pack](https://support.microsoft.com/en-us/topic/media-feature-pack-list-for-windows-n-editions-c1c6fffa-d052-8338-7a79-a4bb980a700a). Without it an app that uses this crate may not start.
 
+### Web
+
+- The web backend is TSX only: `webBackend()` from `nsh-camera` or `nsh-camera/web`. `rustBackend()` and the Rust crate on wasm32 keep returning `ERR_CAMERA_NOT_AVAILABLE`.
+- `permission()` reads `navigator.permissions.query({name: "camera"})` and falls back to `not-determined` where the query is missing or refuses. `requestPermission()` prompts with `getUserMedia({video: true})`; a refusal is `ERR_CAMERA_PERMISSION_DENIED`, and a `denied` query before asking is `ERR_CAMERA_PERMISSION_PERMANENTLY_DENIED`.
+- `devices()` lists video inputs from `enumerateDevices()`. Blank labels get a generic name; positions come from the label and are updated from the track's `facingMode` once a camera is open. Entries without an id, as before permission is granted, are left out.
+- It needs a secure context (HTTPS or localhost) and a page allowed to use the camera; inside an iframe add `allow="camera"`.
+- `open()` asks for `deviceId: {exact: id}` on a hidden `<video playsinline muted>`. A removed device is `ERR_CAMERA_NOT_AVAILABLE`, a busy camera `ERR_CAMERA_DEVICE_BUSY`, an unknown id `ERR_CAMERA_NOT_AVAILABLE`, and a failed video start `ERR_CAMERA_BACKEND`.
+- Photos are JPEG by default or when asked, plus PNG and WebP; HEIF and other types resolve `ERR_CAMERA_FORMAT_UNSUPPORTED`. JPEG photos without a requested resolution use `ImageCapture.takePhoto()` where the browser has it and otherwise draw the video onto a canvas. A requested resolution sets exact track constraints and encodes the canvas at that size. Without an exact resolution or a decodable still, the reported size is the track's settings.
+- Preview frames are tightly packed RGBA8 from a canvas drawing the hidden video, at the track's settings size. `nextFrame()` waits for a frame callback where available, then falls back to the current frame.
+- Recordings are `MediaRecorder` output. An explicit `mime` must be supported or the call resolves `ERR_CAMERA_FORMAT_UNSUPPORTED`; without one, MP4 is preferred where the browser records it, else WebM. `Recording.mime` is what the recorder reported. `audio: true` asks for the microphone in a second `getUserMedia` call; a refusal resolves `ERR_CAMERA_MIC_PERMISSION_DENIED`.
+- `resolution` and `fps` are applied as exact track constraints and checked against `getSettings()`; a mismatch resolves `ERR_CAMERA_FORMAT_UNSUPPORTED`. While a recording runs, a photo at another resolution is refused.
+- `orientation` locking uses `screen.orientation.lock()` where it exists; where it is missing or refuses, the recording resolves `ERR_CAMERA_ORIENTATION_UNSUPPORTED`. `session.orientation()` reads `screen.orientation` and falls back to `portrait-up`.
+- A muted track makes later calls and a running recording resolve `ERR_CAMERA_INTERRUPTED` until it unmutes; an ended track makes later calls `ERR_CAMERA_NOT_AVAILABLE` and a running recording `ERR_CAMERA_INTERRUPTED`. The web cannot capture from a background tab.
+
 ## Layout
 
 - `src/`: the Rust crate and native module — API in `lib.rs`, `options.rs`, `error.rs`, `backend.rs`, `camera.rs`, `device.rs`, `fake.rs`, `native.rs`, and platform backends under `src/platform/`.
-- `tsx/`: the TypeScript module (`index.ts`, `camera.ts`, `device.ts`, `backend.ts`, `errors.ts`, `options.ts`, `rust.ts`, `memory.ts`).
+- `tsx/`: the TypeScript module (`index.ts`, `camera.ts`, `device.ts`, `backend.ts`, `errors.ts`, `options.ts`, `rust.ts`, `memory.ts`, `web.ts`).
 - `tests/`: Rust integration tests.
 - `examples/demo/`: NSH demo app packaged for all nine targets.
-- `examples/tsx-app/`: TSX example and `nsh test` suite.
+- `examples/tsx-app/`: TSX example and `nsh test` suite, including mocked web-backend tests.
+- `examples/web-app/`: browser check driven by `nsh test --target web` against a fake camera.
 - `examples/rust-app/`: Rust example and `nsh_testing::Headless` test.
 - `android/`, `build.rs`: the Java half of the Android backend. `examples/android-camera/` is its emulator check.
 - `docs/`: `brief.md`, `goals.md`, `decisions.md`, `parity.md`.
@@ -148,11 +163,12 @@ CI runs on every push to `master` and on pull requests:
 - **Package**: `scripts/publish-crates.sh verify` and `scripts/check-nsh-add.sh`, which installs the packaged `.crate` into a fresh TSX app with `nsh add --path` and checks the exports.
 - **Cross-check** for Android and wasm: Clippy for each target, which compiles each platform's seam.
 - **Android emulator**, API 30 and 34: permissions, photos, preview, recording, rotation and backgrounding against the emulated camera.
-- **TypeScript**: `nsh check`, `nsh build` with no warnings, and `nsh test` in `examples/tsx-app`, plus `nsh check` in `examples/demo`.
+- **TypeScript**: `nsh check`, `nsh build` with no warnings, and `nsh test` in `examples/tsx-app` (including the mocked `web.test.tsx`), plus `nsh check` in `examples/demo`.
+- **Web camera**, on Ubuntu: `nsh check` in `examples/web-app`, then `nsh test --target web` in it against headless Chrome with `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`, covering permissions, listing, photos, a preview frame, video and audio recordings, cancel and close.
 - **Demo**, on `master` only (or manual dispatch with `demo: true`): NSH 0.12.0 packages `examples/demo` for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The Apple builds are added once GitHub has a free Mac; until then the release keeps the previous ones.
 - **Pages**, on `master` only: the demo's web build is deployed to GitHub Pages at https://supernsh.github.io/camera/.
 
-No real camera has been opened in CI: the runners have none. CI drives the Android emulator's camera and, on Windows, a virtual camera, and encodes made-up frames and sound. Recording from a microphone on Windows has not run, because the runner has none. On macOS, CI lists cameras, reads the permission and writes an MP4 from made-up frames and sound. Real capture, permission prompts, rotation and interruptions have not been tried on a device. `docs/parity.md` tracks the evidence.
+No real camera has been opened in CI: the runners have none. CI drives the Android emulator's camera and, on Windows, a virtual camera, uses Chrome's fake media devices on the web, and encodes made-up frames and sound. Recording from a microphone on Windows has not run, because the runner has none. On macOS, CI lists cameras, reads the permission and writes an MP4 from made-up frames and sound. Real capture, permission prompts, rotation and interruptions have not been tried on a device. `docs/parity.md` tracks the evidence.
 
 ## Development
 

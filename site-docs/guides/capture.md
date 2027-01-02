@@ -44,7 +44,7 @@ pub fn photo_from_first_camera(camera: &Camera) -> Result<Option<Photo>, CameraE
 
 `permission()` only reports the state: not determined, granted or denied. `requestPermission()` is the call that asks. It waits up to 60 seconds for the answer. Called from Rust on the main thread, it shows the prompt and returns `NotDetermined` at once.
 
-Pass `rustBackend()` from `nsh-camera/rust` to use the real camera. Dropping a device, preview or recording in Rust without closing it releases the camera.
+Pass `rustBackend()` from `nsh-camera/rust` to use the native camera, or `webBackend()` from `nsh-camera` or `nsh-camera/web` on the web. Dropping a device, preview or recording in Rust without closing it releases the camera.
 
 ## Record video
 
@@ -117,3 +117,5 @@ pub fn one_frame(device: &CameraDevice) -> Result<Frame, CameraError> {
 Match on the code, not the message. In TSX, `asCameraError` turns any thrown value into a `CameraError`. In Rust, call `code()` or `kind()`.
 
 With `rustBackend()`, the native side accepts `image/jpeg` and `image/heif` for photos and `video/mp4` for recordings. Anything else fails with `ERR_CAMERA_FORMAT_UNSUPPORTED`. `session.orientation()` returns the last value the crate reported and refreshes in the background, so it can be one call behind.
+
+On the web, `webBackend()` accepts `image/jpeg`, `image/png` and `image/webp` for photos, and for recordings the MIME types the browser's `MediaRecorder` supports: without an explicit `mime`, MP4 is preferred where available and WebM otherwise. Requested resolutions and frame rates become exact track constraints and must be met. An orientation lock the browser cannot honor fails the start with `ERR_CAMERA_ORIENTATION_UNSUPPORTED`.

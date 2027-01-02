@@ -2,7 +2,7 @@
 
 Each row names one public API of Flutter's camera plugin (the names come from `.refs/flutter-packages/packages/camera`, read on 2026-11-09) or of react-native-vision-camera (the names come from `.refs/react-native-vision-camera`, package `packages/react-native-vision-camera`, read on 2026-11-09), what nsh-camera does for it, and the test that covers it. `expo-camera` is reference-only per [brief.md](brief.md) and is not enumerated.
 
-No row counts as verified until GitHub Actions runs a test for it (AGENTS.md). Every test named below passed in [CI run 47923602251](https://github.com/SuperNSH/camera/actions/runs/47923602251) (jobs `format`, `rust`, `typescript`), against the fake and memory backends and the scripted links. Nothing here has run against a real camera: a row marked Done is Done at the seam, and the platform rows stay Platform only until a native link is wired.
+No row counts as verified until GitHub Actions runs a test for it (AGENTS.md). Every non-web test named below passed in [CI run 47923602251](https://github.com/SuperNSH/camera/actions/runs/47923602251) (jobs `format`, `rust`, `typescript`), against the fake and memory backends and the scripted links. The web row names `web.test.tsx` and `examples/web-app/tests/web.test.tsx`; the `web-camera` CI job runs them, and no run has verified that job yet. Nothing here has run against a real camera: a row marked Done is Done at the seam, and the platform rows stay Platform only until a native link is wired.
 
 Status words:
 
@@ -116,8 +116,8 @@ The federated interface in `camera_platform_interface`; the app-facing rows abov
 | `camera_android_camerax` — CameraX, the brief's recommended Android path | not used | not used | Not covered. NSH resolves no Maven dependencies, so the crate uses Camera2 (see `decisions.md`) | none |
 | `camera_avfoundation` — iOS and macOS AVFoundation | `AppleBackend::system()`, `src/platform/apple/` | the same, through `tsx/rust.ts` | Platform only. Wired. Builds and passes tests in CI. Not yet tried on a real device | tests in `platform/apple/`, `writer_tests.rs` |
 | `camera_windows` — Media Foundation | `WindowsBackend::system()`, `src/platform/windows/` | the same, through `tsx/rust.ts` | Platform only. Wired. Builds and passes tests in CI. Not yet tried on a real device | `tests/windows-camera/`, tests in `platform/windows/` |
-| `camera_web` — getUserMedia; `NotAllowedError`, `NotFoundError`, `NotReadableError`, `OverconstrainedError` | not in the API | not in the API | Not covered. Web is out of scope per the brief. Its failure modes map onto our codes in [goals.md](goals.md) | none |
-| not in either reference | the Linux link seam, through nokhwa | the same seam, through `tsx/` | Platform only. Unwired, as above | `linux_bridge_reports_not_available` (`bridges.rs`) |
+| `camera_web` — getUserMedia; `NotAllowedError`, `NotFoundError`, `NotReadableError`, `OverconstrainedError` | not in the API | `webBackend()` (`tsx/web.ts`) | Partial. TSX only; the Rust API stays unwired on wasm32. getUserMedia opens a device, a canvas (or `ImageCapture` for default-size JPEG) takes photos as JPEG, PNG or WebP with no HEIF, canvas RGBA preview frames, MediaRecorder records MP4 where supported else WebM, and orientation locks only where `screen.orientation.lock()` works; no background capture. Failure modes map onto our codes in [goals.md](goals.md) | `web.test.tsx` (mocked); `examples/web-app/tests/web.test.tsx` (browser) |
+| not in either reference | `LinuxBackend::system()`, `src/platform/linux/`, through GStreamer | the same, through `tsx/rust.ts` | Platform only. Wired. Passes capture tests in CI on virtual cameras. Not yet tried on a real device | `tests/linux_capture.rs`, `scripts/linux-capture.test.tsx` |
 
 ## Devices API of react-native-vision-camera
 

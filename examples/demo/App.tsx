@@ -1,5 +1,5 @@
-import { mount, signal, Text, View } from "nsh";
-import { asCameraError, Camera, type CameraDevice, type RecordingSession } from "nsh-camera";
+import { mount, platform, signal, Text, View } from "nsh";
+import { asCameraError, Camera, type CameraDevice, type RecordingSession, webBackend } from "nsh-camera";
 import { memoryBackend } from "nsh-camera/memory";
 import { rustBackend } from "nsh-camera/rust";
 
@@ -7,7 +7,7 @@ const simulated = memoryBackend({
   devices: [{ id: "studio", name: "Studio camera", position: "back" }],
 });
 const memory = new Camera({ backend: simulated });
-const native = new Camera({ backend: rustBackend() });
+const native = new Camera({ backend: platform.os === "web" ? webBackend() : rustBackend() });
 
 const real = signal(false);
 const nativeStatus = signal("checking");
@@ -165,8 +165,9 @@ function App() {
         </View>
 
         <Text class="text-xs text-muted-foreground">
-          The simulated camera uses the memory backend. The real camera uses this platform's capture service and
-          answers ERR_CAMERA_NOT_AVAILABLE where there is none. The web has none.
+          The simulated camera uses the memory backend. The real camera uses this platform's capture service: the
+          browser's camera APIs on the web, and the native crate elsewhere, answering ERR_CAMERA_NOT_AVAILABLE where
+          there is none.
         </Text>
       </View>
     </View>
